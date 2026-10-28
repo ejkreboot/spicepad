@@ -2,11 +2,27 @@
  * NetlistGenerator - Generates ngspice netlist from circuit components and wires
  */
 
+import { resolveSubcircuitOverride } from './SubcircuitManager.js';
+
 const DEFAULT_SIMULATION_OPTIONS = [
 ];
 
 // Net flag names that join the flagged net to SPICE ground (node 0)
 const GROUND_NET_ALIASES = new Set(['0', 'gnd']);
+
+// ngspice picks the element kind from the instance name's first letter
+const ELEMENT_LETTERS = {
+    resistor: 'R',
+    capacitor: 'C',
+    inductor: 'L',
+    voltage: 'V',
+    current: 'I',
+    diode: 'D',
+    bjt: 'Q',
+    mosfet: 'M',
+    jfet: 'J',
+    subcircuit: 'X'
+};
 
 export class NetlistGenerator {
     /**
@@ -637,8 +653,14 @@ export class NetlistGenerator {
 
         const modelInfo = spiceType === 'subcircuit' ? null : this._resolveModelInfo(component);
 
+        // A label like "OPA1656_2" must still read as an X element, not an O (LTRA) line
+        const letter = ELEMENT_LETTERS[spiceType];
+        const elementName = letter && designator.charAt(0).toUpperCase() !== letter
+            ? `${letter}${designator}`
+            : designator;
+
         // Format: [designator] [node1] [node2] ... [value/model]
-        let line = `${designator} ${netNames.join(' ')}`;
+        let line = `${elementName} ${netNames.join(' ')}`;
 
         // Inline overrides take precedence over defaults
         if (modelInfo?.inlineOverride) {
@@ -806,7 +828,7 @@ export class NetlistGenerator {
             const name = typeof descriptor?.name === 'string' ? descriptor.name.trim() : '';
             const rawDefinition = typeof descriptor?.definition === 'string' ? descriptor.definition.trim() : '';
             const overridden = typeof component.meta?.customSubcircuitDefinition === 'string'
-                ? component.meta.customSubcircuitDefinition.trim()
+                ? resolveSubcircuitOverride(rawDefinition, component.meta.customSubcircuitDefinition)
                 : '';
             const definition = overridden || rawDefinition;
             if (!name || !definition) continue;

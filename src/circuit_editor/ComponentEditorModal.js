@@ -6,6 +6,8 @@
  * (label, type, color).
  */
 
+import { resolveSubcircuitOverride } from './SubcircuitManager.js';
+
 // Net names become SPICE node names, so keep them to plain identifiers
 const NET_NAME_PATTERN = /^[A-Za-z0-9_]+$/;
 
@@ -308,7 +310,7 @@ export class ComponentEditorModal {
 
         if (isSubcircuit && subcktBodyField && subcktBodyInput) {
             const baseDefinition = definition?.subcircuit?.definition || '';
-            const overrideDefinition = component.meta?.customSubcircuitDefinition || '';
+            const overrideDefinition = resolveSubcircuitOverride(baseDefinition, component.meta?.customSubcircuitDefinition);
             const effectiveDefinition = overrideDefinition || baseDefinition;
             const split = this.subcircuitManager.splitSubcircuitDefinition(effectiveDefinition, definition?.subcircuit?.name || 'SUBCKT');
             subcktBodyField.style.display = 'flex';
@@ -415,9 +417,19 @@ export class ComponentEditorModal {
             const sanitizedBody = subcktBodyInput.value
                 .split(/\r?\n/)
                 .map(line => line.replace(/\s+$/u, ''))
-                .filter(line => line && !/^\.subckt/i.test(line.trim()) && !/^\.ends\b/i.test(line.trim()));
+                .filter(Boolean);
+            // Drop the outer .subckt/.ends pair if the whole block was pasted in;
+            // inner helper blocks are part of the body and must be kept
+            const count = re => sanitizedBody.filter(line => re.test(line.trim())).length;
+            if (/^\.subckt\b/i.test(sanitizedBody[0]?.trim() || '')
+                && /^\.ends\b/i.test(sanitizedBody[sanitizedBody.length - 1]?.trim() || '')
+                && count(/^\.subckt\b/i) === count(/^\.ends\b/i)) {
+                sanitizedBody.shift();
+                sanitizedBody.pop();
+            }
+            const unchanged = sanitizedBody.join('\n') === split.bodyLines.join('\n');
 
-            if (sanitizedBody.length > 0) {
+            if (sanitizedBody.length > 0 && !unchanged) {
                 const rebuilt = [
                     ...split.prefix,
                     split.header,

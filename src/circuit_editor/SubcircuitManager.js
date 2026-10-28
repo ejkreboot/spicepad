@@ -3,6 +3,63 @@
  * and the subcircuit definition modal.
  */
 
+const isSubcktLine = line => /^\.subckt\b/i.test(line.trim());
+const isEndsLine = line => /^\.ends\b/i.test(line.trim());
+
+// Index of the .ends closing the block opened at headerIndex, or the last .ends
+// when there is no header
+function findMatchingEnds(lines, headerIndex) {
+    if (headerIndex < 0) {
+        for (let i = lines.length - 1; i >= 0; i -= 1) {
+            if (isEndsLine(lines[i])) return i;
+        }
+        return -1;
+    }
+    let depth = 0;
+    for (let i = headerIndex; i < lines.length; i += 1) {
+        if (isSubcktLine(lines[i])) depth += 1;
+        else if (isEndsLine(lines[i]) && --depth === 0) return i;
+    }
+    return -1;
+}
+
+// Earlier versions of the component editor rebuilt the definition with every
+// inner .subckt/.ends line removed, wrecking multi-block vendor models
+function legacyFlattenDefinition(definition) {
+    const lines = definition.split(/\r?\n/).map(line => line.replace(/\s+$/u, ''));
+    const headerIndex = lines.findIndex(line => line && !line.startsWith('*') && /^\.subckt/i.test(line));
+    let endsIndex = -1;
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+        if (isEndsLine(lines[i])) { endsIndex = i; break; }
+    }
+    if (headerIndex < 0 || endsIndex < 0) return null;
+    const body = lines.slice(headerIndex + 1, endsIndex)
+        .filter(line => line && !isSubcktLine(line) && !isEndsLine(line));
+    return [
+        ...lines.slice(0, headerIndex),
+        lines[headerIndex],
+        ...body,
+        lines[endsIndex],
+        ...lines.slice(endsIndex + 1)
+    ].filter(Boolean).join('\n');
+}
+
+/**
+ * The instance override to use, or '' when it is just a copy of the base
+ * definition flattened by the old editor bug
+ */
+export function resolveSubcircuitOverride(baseDefinition = '', overrideDefinition = '') {
+    const override = (overrideDefinition || '').trim();
+    const base = (baseDefinition || '').trim();
+    if (!override || !base) return override;
+    const normalize = text => text.replace(/\s+/g, ' ').trim().toLowerCase();
+    const flattened = legacyFlattenDefinition(base);
+    if (flattened !== null && normalize(flattened) === normalize(override) && normalize(flattened) !== normalize(base)) {
+        return '';
+    }
+    return override;
+}
+
 export class SubcircuitManager {
     constructor({ componentManager, getComponentLibrary }) {
         this.componentManager = componentManager;
@@ -161,12 +218,9 @@ export class SubcircuitManager {
         const lines = (typeof definition === 'string' ? definition : '').split(/\r?\n/);
         const trimmed = lines.map(line => line.replace(/\s+$/u, ''));
         const headerIndex = trimmed.findIndex(line => line && !line.startsWith('*') && /^\.subckt/i.test(line));
-        const endsIndex = (() => {
-            for (let i = trimmed.length - 1; i >= 0; i -= 1) {
-                if (/^\.ends\b/i.test(trimmed[i].trim())) return i;
-            }
-            return -1;
-        })();
+        // The .ends that closes the header's block; helper .subckt blocks (nested or
+        // following it, as in vendor models) stay intact in the body or suffix
+        const endsIndex = findMatchingEnds(trimmed, headerIndex);
 
         const headerName = this.parseSubcircuitHeader(definition).name || fallbackName;
         const headerLine = headerIndex >= 0 ? trimmed[headerIndex] : `.subckt ${headerName}`;
@@ -176,7 +230,7 @@ export class SubcircuitManager {
         const bodyEnd = endsIndex >= 0 ? endsIndex : trimmed.length;
         const bodyLines = trimmed
             .slice(bodyStart, bodyEnd)
-            .filter(line => line && !/^\.subckt/i.test(line.trim()) && !/^\.ends\b/i.test(line.trim()));
+            .filter(Boolean);
 
         const prefix = headerIndex > 0 ? trimmed.slice(0, headerIndex).filter(Boolean) : [];
         const suffix = endsIndex >= 0 && endsIndex < trimmed.length - 1

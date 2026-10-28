@@ -673,7 +673,11 @@ class CircuitEditorApp {
             resolvedDefinitionId = built.definitionId;
         }
 
-        const instanceId = `${resolvedDefinitionId}-${this._componentCounter++}`;
+        // Pin nets are keyed by component id, so a reused id would merge two parts' nets
+        let instanceId = `${resolvedDefinitionId}-${this._componentCounter++}`;
+        while (this.componentManager.components.some(c => c.id === instanceId)) {
+            instanceId = `${resolvedDefinitionId}-${this._componentCounter++}`;
+        }
         const designatorTemplate = resolvedDefinition.designator
             || baseDefinition.designator
             || (resolvedDefinition.componentType === 'subcircuit' ? { prefix: 'X', autoIncrement: true } : null);

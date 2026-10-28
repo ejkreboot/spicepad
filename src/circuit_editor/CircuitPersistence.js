@@ -68,10 +68,25 @@ export class CircuitPersistence {
             this.wireGraph.fromJSON(data.wires);
         }
 
+        // Pin maps are keyed by component id, so two components sharing an id end up
+        // sharing one set of nets; give any repeat a fresh id
+        const usedIds = new Set();
+        let maxIdSuffix = 0;
+        for (const compData of data.components || []) {
+            const suffix = Number(String(compData.id).match(/-(\d+)$/)?.[1]);
+            if (Number.isFinite(suffix)) maxIdSuffix = Math.max(maxIdSuffix, suffix);
+        }
+
         if (data.components) {
             for (const compData of data.components) {
+                let id = compData.id;
+                if (usedIds.has(id)) {
+                    const base = String(id).replace(/-\d+$/, '');
+                    id = `${base}-${++maxIdSuffix}`;
+                }
+                usedIds.add(id);
                 const component = new Component({
-                    id: compData.id,
+                    id,
                     name: compData.name,
                     x: compData.x,
                     y: compData.y,
@@ -100,6 +115,8 @@ export class CircuitPersistence {
             componentCounter = data.counters.component || 1;
             designatorCounters = new Map(data.counters.designators || []);
         }
+        // Never hand out an id that is already in use
+        componentCounter = Math.max(componentCounter, maxIdSuffix + 1);
 
         if (data.simulation !== undefined) {
             if (Array.isArray(data.simulation)) {
