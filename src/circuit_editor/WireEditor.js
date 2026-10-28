@@ -34,7 +34,8 @@ export class WireEditor {
         this.previewColor = 'rgba(0, 0, 0, 0.5)';
         this.nodeColor = '#000000';
         this.junctionColor = '#000000';
-        this.junctionRadius = 4;
+        this.junctionRadius = 4; // world units, so junction dots scale with zoom
+        this.minJunctionScreenRadius = 2; // keeps junctions visible when zoomed far out
         this.selectedSegmentIds = new Set();
         
         // Interaction state
@@ -832,11 +833,13 @@ export class WireEditor {
     
     _renderJunction(ctx, viewport, node, isHovered) {
         const fillColor = isHovered ? this.wireHighlightColor : this.junctionColor;
-        viewport.drawCircle(node.x, node.y, this.junctionRadius / viewport.zoom, fillColor, null, 0);
+        const radius = Math.max(this.junctionRadius, this.minJunctionScreenRadius / viewport.zoom);
+        viewport.drawCircle(node.x, node.y, radius, fillColor, null, 0);
     }
     
     _renderNodeHighlight(ctx, viewport, node) {
-        viewport.drawCircle(node.x, node.y, 6 / viewport.zoom, null, this.wireHighlightColor, 2);
+        const radius = Math.max(6, 3 / viewport.zoom);
+        viewport.drawCircle(node.x, node.y, radius, null, this.wireHighlightColor, 2);
     }
     
     _renderPreviewPath(ctx, viewport) {

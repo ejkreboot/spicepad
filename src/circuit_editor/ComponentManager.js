@@ -42,7 +42,8 @@ export class ComponentManager {
 		this.bodyStroke = '#111111';
 		this.bodyFill = '#ffffff';
 		this.pinFill = '#111111';
-		this.pinRadius = 3.5;
+		this.pinRadius = 3.5; // world units, so pin dots scale with zoom
+		this.minPinScreenRadius = 1.5; // keeps dots visible when zoomed far out
 		this.floatingPinColor = '#ef4444';
 		this.hitPadding = 2;
 		this.pinHitTolerance = 6;
@@ -151,7 +152,7 @@ export class ComponentManager {
 
 		for (const pin of component.pins) {
 			const pos = component.getPinWorldPosition(pin);
-			viewport.drawCircle(pos.x, pos.y, this.pinRadius / viewport.zoom, this.ghostPin, null, 0);
+			viewport.drawCircle(pos.x, pos.y, this._pinDotRadius(viewport), this.ghostPin, null, 0);
 		}
 
 		ctx.restore();
@@ -300,6 +301,10 @@ export class ComponentManager {
 	}
     
 	// ==================== Rendering ====================
+
+	_pinDotRadius(viewport) {
+		return Math.max(this.pinRadius, this.minPinScreenRadius / viewport.zoom);
+	}
     
 	_setupRendering() {
 		const originalOnRender = this.viewport.onRender;
@@ -360,7 +365,7 @@ export class ComponentManager {
 				const nodeId = this._getPinNodeId(component.id, pin.id);
 				const isFloating = this._isPinFloating(nodeId);
 				const fill = isFloating ? this.floatingPinColor : this.pinFill;
-				viewport.drawCircle(pos.x, pos.y, this.pinRadius / viewport.zoom, fill, null, 0);
+				viewport.drawCircle(pos.x, pos.y, this._pinDotRadius(viewport), fill, null, 0);
 				this._renderPinLabel(ctx, viewport, component, pin, pos);
 			}
 
