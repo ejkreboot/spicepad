@@ -66,6 +66,8 @@ export class WireEditor {
         
         // Callbacks
         this.onStatusChange = null;
+        this.onEditStart = null; // called before a wire stroke or drag starts changing the graph
+        this.onEditEnd = null; // called once that stroke or drag is finished or cancelled
         
         // Set up rendering callback
         this.viewport.onRender = (ctx, vp) => this._render(ctx, vp);
@@ -178,6 +180,7 @@ export class WireEditor {
             if (dist > this.dragThreshold / this.viewport.zoom && this.dragTarget) {
                 this.isDragging = true;
                 this.mode = 'dragging';
+                this.onEditStart?.();
                 this._setStatus(`Dragging ${this.dragTarget.type}...`);
             }
         }
@@ -255,6 +258,8 @@ export class WireEditor {
     _handleIdleClick(x, y) {
         // Only start drawing if wire tool is active
         if (!this.isActive) return;
+
+        this.onEditStart?.();
         
         // Check if clicking on existing node
         const hitNode = this.wireGraph.getNodeAt(x, y, this.nodeHitTolerance);
@@ -417,6 +422,7 @@ export class WireEditor {
         this.lastPlacedNode = null;
         this.previewPath = null;
         this._setStatus('Ready - Click to start drawing wire');
+        this.onEditEnd?.();
     }
     
     // ==================== Dragging Mode ====================
@@ -645,6 +651,7 @@ export class WireEditor {
         this.dragBendNodes = null;
         this.dragOriginalSegments = null;
         this._setStatus('Ready - Click to start drawing wire');
+        this.onEditEnd?.();
     }
     
     _checkForNewJunctions() {
@@ -754,6 +761,7 @@ export class WireEditor {
         this.dragBendNodes = null;
         this.dragOriginalSegments = null;
         this._setStatus('Ready - Click to start drawing wire');
+        this.onEditEnd?.();
     }
     
     // ==================== Hover State ====================
@@ -860,6 +868,15 @@ export class WireEditor {
     setActive(active) {
         this.isActive = active;
         if (!active && this.mode === 'drawing') {
+            this._finishDrawing();
+        }
+    }
+
+    /**
+     * Finish the wire currently being drawn, if any
+     */
+    finishDrawing() {
+        if (this.mode === 'drawing') {
             this._finishDrawing();
         }
     }

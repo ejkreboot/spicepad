@@ -67,7 +67,8 @@ class CircuitEditorApp {
             componentManager: this.componentManager,
             wireEditor: this.wireEditor,
             isSelectionEnabled: () => !this.wireEditor.isActive && !this.libraryManager.selectedComponentId && this._currentTool !== 'probe' && this._currentTool !== 'text',
-            onGroupDragComplete: (moveData) => this._onGroupDragComplete(moveData)
+            onGroupDragStart: () => this._beginEdit(),
+            onGroupDragComplete: () => this._endEdit('Move selection')
         });
         this.netlistGenerator = new NetlistGenerator(this.componentManager, this.wireGraph);
         this.probeManager = new ProbeManager(this.viewport, this.wireGraph, this.componentManager);
@@ -77,6 +78,12 @@ class CircuitEditorApp {
         });
         this.textEditor = new TextEditor(this.viewport, this.textManager);
         this.undoManager = new UndoManager();
+        this._pendingEditState = null;
+        // Each wire stroke or drag is recorded as one undo step from start to finish
+        this.wireEditor.onEditStart = () => this._beginEdit();
+        this.wireEditor.onEditEnd = () => this._endEdit('Edit wires');
+        this.componentManager.onComponentDragStart = () => this._beginEdit();
+        this.componentManager.onComponentDragEnd = () => this._endEdit('Move component');
         this._componentCounter = 1;
         this._designatorCounters = new Map();
         this._ghostComponent = null;
@@ -87,12 +94,16 @@ class CircuitEditorApp {
         // Initialize extracted modules
         this.libraryManager = new LibraryManager({
             onSelectionChange: (componentId) => {
-                this.selectionManager?.clearSelection();
-                this.probeManager.selectedProbeId = null;
-                if (this._currentTool === 'delete') {
+                // Placing a component needs the select tool; switching tools clears the
+                // library selection, so re-apply it once the tool has changed
+                if (componentId && this._currentTool !== 'select') {
                     this._setTool('select');
                     this._updateToolButtons('select');
+                    this.libraryManager.setSelectedComponent(componentId);
+                    return;
                 }
+                this.selectionManager?.clearSelection();
+                this.probeManager.selectedProbeId = null;
             },
             onToolChange: (tool) => {
                 const effectiveTool = this._currentTool === 'delete' ? 'select' : tool;
@@ -834,7 +845,10 @@ class CircuitEditorApp {
     // ==================== Persistence Helpers ====================
 
     _serialize() {
-        return this.persistence.serialize(this._componentCounter, this._designatorCounters);
+        // Deep copy so later edits to live components can't alter saved undo states
+        return JSON.parse(JSON.stringify(
+            this.persistence.serialize(this._componentCounter, this._designatorCounters)
+        ));
     }
 
     _saveToLocalStorage() {
@@ -907,11 +921,25 @@ class CircuitEditorApp {
     
     // ==================== Undo/Redo ====================
     
-    _onGroupDragComplete(moveData) {
-        // Placeholder for future undo recording of group moves
+    _beginEdit() {
+        this._pendingEditState = this._serialize();
     }
-    
+
+    _endEdit(description) {
+        const stateBefore = this._pendingEditState;
+        this._pendingEditState = null;
+        if (!stateBefore) return;
+
+        const stateAfter = this._serialize();
+        if (JSON.stringify(stateBefore) === JSON.stringify(stateAfter)) return;
+
+        this.undoManager.recordAction(UNDO_TYPES.FULL_STATE, { stateBefore, stateAfter, description });
+        this._saveToLocalStorage();
+    }
+
     _undo() {
+        // Commit a wire still being drawn so undo removes it rather than an older step
+        this.wireEditor.finishDrawing();
         const success = this.undoManager.undo((action) => {
             try {
                 switch (action.type) {
@@ -977,6 +1005,7 @@ class CircuitEditorApp {
     }
     
     _redo() {
+        this.wireEditor.finishDrawing();
         const success = this.undoManager.redo((action) => {
             try {
                 switch (action.type) {

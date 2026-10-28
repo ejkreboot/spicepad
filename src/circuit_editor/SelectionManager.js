@@ -3,12 +3,14 @@
  */
 
 export class SelectionManager {
-    constructor({ viewport, wireGraph, componentManager, wireEditor, isSelectionEnabled }) {
+    constructor({ viewport, wireGraph, componentManager, wireEditor, isSelectionEnabled, onGroupDragStart, onGroupDragComplete }) {
         this.viewport = viewport;
         this.wireGraph = wireGraph;
         this.componentManager = componentManager;
         this.wireEditor = wireEditor;
         this.isSelectionEnabled = isSelectionEnabled || (() => !this.wireEditor.isActive);
+        this.onGroupDragStart = onGroupDragStart;
+        this.onGroupDragComplete = onGroupDragComplete;
 
         this.selectedComponentIds = new Set();
         this.selectedSegmentIds = new Set();
@@ -187,6 +189,7 @@ export class SelectionManager {
     }
 
     _beginGroupDrag(startWorld) {
+        this.onGroupDragStart?.();
         const wireState = this._captureWireState();
         const componentPositions = new Map();
         for (const component of this.componentManager.components) {
@@ -226,6 +229,7 @@ export class SelectionManager {
         }
         this.wireGraph.cleanup();
         this.groupDrag = null;
+        this.onGroupDragComplete?.();
     }
 
     _applyComponentDelta(dx, dy) {

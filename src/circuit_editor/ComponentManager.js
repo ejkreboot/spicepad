@@ -52,6 +52,7 @@ export class ComponentManager {
 		this.ghostOpacity = 0.45;
         
 		// Callbacks
+		this.onComponentDragStart = null; // (component) => void - called when a component or label drag begins
 		this.onComponentDragEnd = null; // (component) => void - called when component drag ends
         
 		this._setupEventHandlers();
@@ -203,6 +204,7 @@ export class ComponentManager {
 					dy: worldY - labelHit.position.y
 				}
 			};
+			this.onComponentDragStart?.(labelHit.component);
 			return true;
 		}
 		const snapped = this.viewport.snapToGrid(worldX, worldY);
@@ -217,6 +219,7 @@ export class ComponentManager {
 		this.dragComponent = hit;
 		this.dragStartWorld = { x: snapped.x, y: snapped.y };
 		this.dragStartPos = { x: hit.x, y: hit.y };
+		this.onComponentDragStart?.(hit);
 		return true;
 	}
     
@@ -268,8 +271,10 @@ export class ComponentManager {
 		if (!this.isComponentInteractionEnabled()) return false;
 		if (event?.__selectionHandled) return false;
 		if (this.isLabelDragging) {
+			const { component } = this.dragLabelInfo;
 			this.isLabelDragging = false;
 			this.dragLabelInfo = null;
+			this.onComponentDragEnd?.(component);
 			return true;
 		}
 		if (!this.isDragging) return false;
