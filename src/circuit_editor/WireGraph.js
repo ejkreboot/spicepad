@@ -17,6 +17,11 @@ export class WireGraph {
         
         // Counter for generating unique node IDs
         this._nextNodeId = 1;
+
+        // Optional hook, set by the component manager: returns the Set of node IDs
+        // that are pins of placed components. Without it, every node flagged
+        // isComponentPin is trusted.
+        this.getLivePinIds = null;
     }
     
     // ==================== Node Operations ====================
@@ -346,25 +351,30 @@ export class WireGraph {
                 if (merged.has(nodeB.id)) continue;
                 
                 if (Math.abs(nodeA.x - nodeB.x) < 0.001 && Math.abs(nodeA.y - nodeB.y) < 0.001) {
-                    // Merge nodeB into nodeA
                     if (nodeB.isComponentPin && !nodeA.isComponentPin) {
-                        nodeA.isComponentPin = true;
-                        nodeA.componentId = nodeB.componentId;
-                        nodeA.pinId = nodeB.pinId;
-                        nodeA.isBend = false;
-                    } else if (!nodeA.isComponentPin && nodeB.isBend) {
+                        // Keep the pin's node: its component's pin map refers to that ID,
+                        // and deleting it would cut the pin off from its net
+                        merged.set(nodeA.id, nodeB.id);
+                        break;
+                    }
+                    if (!nodeA.isComponentPin && nodeB.isBend) {
                         nodeA.isBend = true;
                     }
                     merged.set(nodeB.id, nodeA.id);
                 }
             }
         }
-        
+
+        const resolve = (id) => {
+            while (merged.has(id)) id = merged.get(id);
+            return id;
+        };
+
         // Update all segments to use new node IDs
         const segmentsToUpdate = [];
         for (const segment of this.segments.values()) {
-            const newId1 = merged.get(segment.nodeId1) ?? segment.nodeId1;
-            const newId2 = merged.get(segment.nodeId2) ?? segment.nodeId2;
+            const newId1 = resolve(segment.nodeId1);
+            const newId2 = resolve(segment.nodeId2);
             if (newId1 !== segment.nodeId1 || newId2 !== segment.nodeId2) {
                 segmentsToUpdate.push({
                     oldId: segment.id,
@@ -425,27 +435,94 @@ export class WireGraph {
     }
     
     /**
-     * Remove dangling nodes (nodes with no connections)
+     * Turn pin nodes whose component is gone back into plain wire nodes, so they
+     * can be dragged, joined and pruned like any other wire node.
      */
-    removeDanglingNodes() {
-        const toRemove = [];
+    releaseStalePins() {
+        const livePinIds = this.getLivePinIds?.();
+        if (!livePinIds) return;
         for (const node of this.nodes.values()) {
-            if (this.getConnectedNodes(node.id).length === 0) {
-                toRemove.push(node.id);
+            if (node.isComponentPin && !livePinIds.has(node.id)) {
+                delete node.isComponentPin;
+                delete node.componentId;
+                delete node.pinId;
             }
         }
-        for (const id of toRemove) {
-            this.nodes.delete(id);
+    }
+
+    /**
+     * Connect wire ends and bends that sit in the middle of another segment by
+     * splitting that segment at them, as a schematic junction would. Component
+     * pins are left alone: dropping a part across a wire must not short it out.
+     */
+    joinWireEndsToSegments() {
+        const wired = new Set();
+        for (const segment of this.segments.values()) {
+            wired.add(segment.nodeId1);
+            wired.add(segment.nodeId2);
+        }
+
+        // Splits only subdivide segments, so one pass over the nodes is enough
+        for (const node of this.nodes.values()) {
+            if (node.isComponentPin || !wired.has(node.id)) continue;
+            for (const segment of Array.from(this.segments.values())) {
+                if (segment.nodeId1 === node.id || segment.nodeId2 === node.id) continue;
+                if (!this.segments.has(segment.id)) continue;
+                const a = this.nodes.get(segment.nodeId1);
+                const b = this.nodes.get(segment.nodeId2);
+                if (!a || !b || !this._isStrictlyInside(node, a, b)) continue;
+                this.segments.delete(segment.id);
+                this.addSegment(segment.nodeId1, node.id);
+                this.addSegment(node.id, segment.nodeId2);
+            }
         }
     }
-    
+
+    _isStrictlyInside(p, a, b) {
+        const eps = 0.001;
+        if (Math.abs(a.x - b.x) < eps) {
+            return Math.abs(p.x - a.x) < eps &&
+                p.y > Math.min(a.y, b.y) + eps && p.y < Math.max(a.y, b.y) - eps;
+        }
+        if (Math.abs(a.y - b.y) < eps) {
+            return Math.abs(p.y - a.y) < eps &&
+                p.x > Math.min(a.x, b.x) + eps && p.x < Math.max(a.x, b.x) - eps;
+        }
+        return false;
+    }
+
+    /**
+     * Remove nodes with no segments, other than component pins
+     * (run releaseStalePins first so only pins of placed parts are spared).
+     * Left behind by wire edits, such orphans sit invisibly under live wires and
+     * capture clicks and probes meant for the wire.
+     * @param {Iterable<number>} [keep] - node IDs to keep regardless (e.g. a wire being drawn)
+     */
+    removeOrphanNodes(keep = []) {
+        const keepIds = new Set(keep);
+        const wired = new Set();
+        for (const segment of this.segments.values()) {
+            wired.add(segment.nodeId1);
+            wired.add(segment.nodeId2);
+        }
+        for (const node of Array.from(this.nodes.values())) {
+            // Unwired pins of placed parts stay: wires attach to them later
+            if (wired.has(node.id) || keepIds.has(node.id) || node.isComponentPin) continue;
+            this.nodes.delete(node.id);
+        }
+    }
+
     /**
      * Run all cleanup operations
+     * @param {{ keep?: Iterable<number> }} [options] - keep: node IDs never pruned as orphans
      */
-    cleanup() {
+    cleanup({ keep = [] } = {}) {
+        this.releaseStalePins();
         this.mergeCoincidentNodes();
         this.removeZeroLengthSegments();
+        this.joinWireEndsToSegments();
         this.mergeAllCollinearSegments();
+        this.removeOrphanNodes(keep);
     }
     
     /**

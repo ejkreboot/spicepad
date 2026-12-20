@@ -101,6 +101,10 @@ export class CircuitPersistence {
             }
         }
 
+        // Repair saved wiring: drop orphan nodes and join wire ends left mid-wire,
+        // before probes bind to whatever sits under their tips
+        this.wireGraph.cleanup();
+
         if (data.probes) {
             this.probeManager.fromJSON(data.probes);
         }

@@ -228,6 +228,18 @@ export class ResultsPlotter {
             if (!analysis.sweep) return;
             if (!window.Plotly) return;
 
+            if (this._filterVectors(analysis.vectors, probeInfo, wantedSet).length === 0) {
+                const wanted = [...wantedSet].join(', ') || 'none';
+                this.showAnalysisFailure(
+                    aType,
+                    'No probed signals in results',
+                    `The simulation ran, but the probed signals (${wanted}) are not in its output. ` +
+                    'Check that each probe tip sits on a wire or pin of the circuit.',
+                    id
+                );
+                return;
+            }
+
             const plotArea = this._createPlotContainer(aType, id);
             if (!plotArea) return;
 
