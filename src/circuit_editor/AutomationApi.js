@@ -12,11 +12,16 @@
  *   spicepad.listComponents()
  *   spicepad.setValue('R15', '2.2k')
  *   await spicepad.run({ sim: 'tran 10u 10m', from: 5e-3 })
+ *   await spicepad.plotImage(result, { show: true })   // picture of a run() result
+ *   await spicepad.capturePlots({ show: true })        // pictures of the editor's plots
  */
 import { SimulationRuntimeManager } from './SimulationRuntime.js';
 
-const API_VERSION = 1;
+const API_VERSION = 2;
 const DEFAULT_MAX_POINTS = 2000;
+const DEFAULT_IMAGE_SIZE = { width: 800, height: 400 };
+const OVERLAY_ID = 'spicepad-image-overlay';
+const TRACE_COLORS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
 
 export function installAutomationApi(app) {
     let runtime = null;
@@ -79,6 +84,12 @@ export function installAutomationApi(app) {
                         'Simulate in a private worker. Returns vectors (downsampled), per-vector stats over [from, to], ngspice measurements and log.',
                     'runEditor()': 'Press the editor Run button and wait; returns what the plotter was given.',
                     'lastEditorRun()': 'Summary of the most recent Run-button results (vector names, probes, signals).',
+                    'plotImage(result, { analysis, signals, scale, title, format, width, height, show })':
+                        'Draw one analysis of a run() result as an image (PNG data URL by default). scale: db | v | phase for AC.',
+                    'capturePlots({ format, width, height, show })':
+                        'Images of the plots the editor is showing (Run-button results and the Compare view, if open).',
+                    'showImages(images) / hideImages()':
+                        'Show images (from plotImage/capturePlots, or data URLs) in a full-page overlay for a screenshot; click it to close.',
                     'saveCircuit()': 'The circuit as the same JSON the Save button writes.',
                     'loadCircuit(json)': 'Replace the circuit with a saved JSON object or string.',
                 },
@@ -185,6 +196,7 @@ export function installAutomationApi(app) {
 
         async runEditor() {
             await app.simulationController.runSimulation();
+            await nextFrames(); // plots are drawn in requestAnimationFrame
             return this.lastEditorRun();
         },
 
@@ -209,6 +221,63 @@ export function installAutomationApi(app) {
             }));
         },
 
+        /**
+         * Draw one analysis of a run() result as an image, styled like the editor's plots.
+         * Uses the (possibly downsampled) arrays in the result.
+         * @param {object} result - what run() returned
+         * @param {object} [opts]
+         * @param {number} [opts.analysis=0] - index into result.analyses
+         * @param {string[]} [opts.signals] - vector names to draw; defaults to every vector in the analysis
+         * @param {'db'|'v'|'phase'} [opts.scale='db'] - y scale for AC analyses
+         * @param {string} [opts.title] - plot title; defaults to the analysis type
+         * @param {'png'|'svg'|'jpeg'|'webp'} [opts.format='png']
+         * @param {number} [opts.width=800] / [opts.height=400]
+         * @param {boolean} [opts.show=false] - also show the image in the overlay (see showImages)
+         */
+        async plotImage(result, opts = {}) {
+            requirePlotly();
+            const index = opts.analysis ?? 0;
+            const analysis = result?.analyses?.[index];
+            if (!analysis) throw new Error(`The result has no analysis at index ${index}.`);
+            if (!analysis.sweep) {
+                throw new Error(`Analysis ${index} (${analysis.type}) has no sweep to plot; read its scalars instead.`);
+            }
+            const title = opts.title ?? app.resultsPlotter?.getAnalysisTitle?.(analysis.type) ?? analysis.type;
+            const figure = buildFigure(analysis, { signals: opts.signals, scale: opts.scale || 'db', title });
+            const shot = await toImage(figure, opts);
+            const out = { title, analysisType: analysis.type, ...shot };
+            if (opts.show) showImages([{ image: out.image }]); // title is already drawn in the image
+            return out;
+        },
+
+        /**
+         * Images of the plots currently drawn in the editor: the Run-button results panel and,
+         * if open, the Compare view. Operating-point tables are not plots and are skipped.
+         */
+        async capturePlots(opts = {}) {
+            requirePlotly();
+            await nextFrames();
+            const areas = [...document.querySelectorAll('.plot-area, #compare-plot-area')]
+                .filter((el) => el._fullLayout);
+            const shots = [];
+            for (const el of areas) {
+                const container = el.closest('.plot-container');
+                const title = container
+                    ? container.querySelector('.plot-title')?.textContent.trim() || null
+                    : 'Compare analyses';
+                shots.push({ id: container?.id || el.id, title, ...(await toImage(el, opts)) });
+            }
+            if (opts.show && shots.length) showImages(shots);
+            return shots;
+        },
+
+        showImages(images) {
+            showImages(images);
+            return { shown: document.querySelectorAll(`#${OVERLAY_ID} img`).length };
+        },
+
+        hideImages,
+
         saveCircuit() {
             return app.persistence.serialize(app._componentCounter, app._designatorCounters);
         },
@@ -223,6 +292,139 @@ export function installAutomationApi(app) {
             return { components: app.componentManager.components.length };
         },
     });
+}
+
+// ---------------------------------------------------------------------------
+// Plot images
+// ---------------------------------------------------------------------------
+
+function requirePlotly() {
+    if (!window.Plotly) throw new Error('Plotly is not loaded on this page.');
+}
+
+function nextFrames() {
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
+async function toImage(figureOrElement, { format = 'png', width, height } = {}) {
+    const size = {
+        width: width ?? DEFAULT_IMAGE_SIZE.width,
+        height: height ?? DEFAULT_IMAGE_SIZE.height,
+    };
+    const image = await window.Plotly.toImage(figureOrElement, { format, ...size });
+    return { format, ...size, image };
+}
+
+const isCurrentName = (name) => /^i\(/i.test(name);
+
+function axisStyle(title) {
+    return {
+        title: { text: title, font: { size: 12 } },
+        gridcolor: '#e2e8f0',
+        zerolinecolor: '#e2e8f0',
+        linecolor: '#cbd5e1',
+        linewidth: 1,
+        mirror: true,
+        tickfont: { size: 10 },
+        exponentformat: 'SI',
+    };
+}
+
+// Build a Plotly figure from one summarized analysis (see summarizeAnalysis).
+function buildFigure(analysis, { signals, scale, title }) {
+    const wanted = signals ? new Set(signals.map((s) => s.toLowerCase())) : null;
+    const vectors = analysis.vectors.filter((v) => !wanted || wanted.has(v.name.toLowerCase()));
+    if (vectors.length === 0) {
+        throw new Error(`None of the requested signals are in this analysis. It has: ${
+            analysis.vectors.map((v) => v.name).join(', ') || 'no vectors'}.`);
+    }
+
+    const x = analysis.sweep.values;
+    const isAc = vectors.some((v) => v.magnitudeDb);
+    const hasCurrent = vectors.some((v) => isCurrentName(v.name));
+    const hasVoltage = vectors.some((v) => !isCurrentName(v.name));
+    const dualAxis = !isAc && hasCurrent && hasVoltage;
+
+    const acY = (v) => {
+        if (scale === 'phase') return v.phaseDeg;
+        if (scale === 'v') return v.magnitudeDb.map((db) => 10 ** (db / 20));
+        return v.magnitudeDb;
+    };
+
+    const data = vectors.map((v, i) => ({
+        x,
+        y: v.magnitudeDb ? acY(v) : v.values,
+        type: 'scatter',
+        mode: 'lines',
+        name: v.name,
+        yaxis: dualAxis && isCurrentName(v.name) ? 'y2' : 'y',
+        line: { color: TRACE_COLORS[i % TRACE_COLORS.length], width: 2 },
+    }));
+
+    let xTitle = analysis.sweep.name || 'sweep';
+    if (analysis.type === 'tran') xTitle = 'Time (s)';
+    else if (isAc) xTitle = 'Frequency (Hz)';
+
+    let yTitle = hasCurrent && !hasVoltage ? 'Current (A)' : 'Voltage (V)';
+    if (isAc) yTitle = { db: 'Magnitude (dB)', v: 'Magnitude', phase: 'Phase (°)' }[scale] || 'Magnitude (dB)';
+
+    const layout = {
+        title: { text: title, font: { size: 14 } },
+        paper_bgcolor: '#ffffff',
+        plot_bgcolor: '#f8fafc',
+        font: { color: '#0f172a', size: 11 },
+        xaxis: { ...axisStyle(xTitle), ...(isAc ? { type: 'log' } : {}) },
+        yaxis: axisStyle(yTitle),
+        margin: { t: 40, r: dualAxis ? 70 : 20, b: 80, l: 60 },
+        showlegend: true,
+        legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.2, yanchor: 'top' },
+    };
+    if (dualAxis) layout.yaxis2 = { ...axisStyle('Current (A)'), overlaying: 'y', side: 'right' };
+
+    return { data, layout };
+}
+
+// images: a plotImage/capturePlots result, an array of them, or data URL strings.
+function showImages(images) {
+    const list = (Array.isArray(images) ? images : [images])
+        .map((img) => (typeof img === 'string' ? { image: img } : img))
+        .filter((img) => img?.image);
+    if (list.length === 0) throw new Error('No images to show.');
+
+    hideImages();
+    const overlay = document.createElement('div');
+    overlay.id = OVERLAY_ID;
+    overlay.title = 'Click to close';
+    overlay.style.cssText = [
+        'position:fixed', 'inset:0', 'z-index:2147483647', 'overflow:auto',
+        'display:flex', 'flex-wrap:wrap', 'gap:16px', 'align-items:center', 'justify-content:center',
+        'padding:24px', 'background:rgba(15,23,42,0.6)', 'cursor:zoom-out',
+    ].join(';');
+
+    for (const { image, title } of list) {
+        const figure = document.createElement('figure');
+        figure.style.cssText = 'margin:0;padding:8px;background:#fff;border-radius:8px;max-width:100%;';
+        const img = document.createElement('img');
+        img.src = image;
+        img.alt = title || 'SpicePad plot';
+        img.style.cssText = 'display:block;max-width:100%;height:auto;';
+        figure.appendChild(img);
+        if (title) {
+            const caption = document.createElement('figcaption');
+            caption.textContent = title;
+            caption.style.cssText = 'font:12px system-ui,sans-serif;color:#334155;text-align:center;padding-top:4px;';
+            figure.appendChild(caption);
+        }
+        overlay.appendChild(figure);
+    }
+    overlay.addEventListener('click', hideImages);
+    document.body.appendChild(overlay);
+}
+
+function hideImages() {
+    const existing = document.getElementById(OVERLAY_ID);
+    existing?.remove();
+    return { hidden: Boolean(existing) };
 }
 
 // ---------------------------------------------------------------------------
