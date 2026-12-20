@@ -376,7 +376,18 @@ export class ComponentEditorModal {
         const customModel = customModelInput.value.trim();
         const isSubcircuit = this._editingComponent.meta?.definition?.componentType === 'subcircuit';
 
-        const models = this._normalizeDefinitionModels(this._editingComponent.meta?.definition);
+        // ngspice rejects the whole netlist if two elements share a name (case-insensitive)
+        const clash = label && this.componentManager.components.find(c =>
+            c !== this._editingComponent
+            && !this._isNetFlag(c)
+            && (c.meta?.designatorText || '').toUpperCase() === label.toUpperCase()
+        );
+        if (clash) {
+            alert(`Another component is already named ${clash.meta.designatorText}. Designators must be unique.`);
+            return;
+        }
+
+        const models =this._normalizeDefinitionModels(this._editingComponent.meta?.definition);
         if (models.length > 0 && modelField.style.display !== 'none') {
             const selectedName = modelSelect.value || models[0]?.name || null;
             this._editingComponent.meta.selectedModelName = selectedName || null;

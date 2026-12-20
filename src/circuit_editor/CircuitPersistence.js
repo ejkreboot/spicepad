@@ -18,7 +18,7 @@ export class CircuitPersistence {
         this._autoSaveInterval = null;
     }
 
-    setupSaveLoad(getCounters) {
+    setupSaveLoad(getCounters, onCountersRestored) {
         const saveBtn = document.getElementById('save-btn');
         const loadBtn = document.getElementById('load-btn');
         const fileInput = document.getElementById('file-input');
@@ -28,7 +28,7 @@ export class CircuitPersistence {
             this.saveToFile(componentCounter, designatorCounters);
         });
         loadBtn?.addEventListener('click', () => fileInput?.click());
-        fileInput?.addEventListener('change', (e) => this.loadFromFile(e));
+        fileInput?.addEventListener('change', (e) => this.loadFromFile(e, onCountersRestored));
     }
 
     serialize(componentCounter, designatorCounters) {

@@ -180,10 +180,16 @@ class CircuitEditorApp {
         this.simulationController.setupSimulationRunner();
         
         // Save/Load functionality
+        // Adopt the loaded file's counters, or new parts reuse numbers from the previous circuit
         this.persistence.setupSaveLoad(() => ({
             componentCounter: this._componentCounter,
             designatorCounters: this._designatorCounters
-        }));
+        }), (counters) => {
+            this._componentCounter = counters.componentCounter;
+            this._designatorCounters = counters.designatorCounters;
+            // Undo history belongs to the previous circuit; undoing into it would swap circuits
+            this.undoManager.clear();
+        });
 
         // Library import/export
         this.libraryManager.setupLibraryImport();
@@ -425,7 +431,17 @@ class CircuitEditorApp {
             }
         }
         
-        if (this.selectionManager.deleteSelected()) {
+        const sel = this.selectionManager;
+        if (sel.selectedComponentIds.size > 0 || sel.selectedSegmentIds.size > 0) {
+            this.undoManager.recordAction(UNDO_TYPES.FULL_STATE, {
+                stateBefore: this._serialize(),
+                description: 'Delete selection'
+            });
+            sel.deleteSelected();
+            const lastAction = this.undoManager.undoStack[this.undoManager.undoStack.length - 1];
+            if (lastAction) {
+                lastAction.data.stateAfter = this._serialize();
+            }
             deleted = true;
         }
         
@@ -743,7 +759,16 @@ class CircuitEditorApp {
         if (!designator) return '';
         const prefix = designator.prefix ?? '';
         if (!designator.autoIncrement) return prefix;
-        const next = (this._designatorCounters.get(prefix) ?? 0) + 1;
+        // SPICE names are case-insensitive; skip any taken by a hand-edited or stale-counter part
+        const inUse = new Set(
+            this.componentManager.components
+                .map(c => (c.meta?.designatorText || '').toUpperCase())
+                .filter(Boolean)
+        );
+        let next = this._designatorCounters.get(prefix) ?? 0;
+        do {
+            next++;
+        } while (inUse.has(`${prefix}${next}`.toUpperCase()));
         this._designatorCounters.set(prefix, next);
         return `${prefix}${next}`;
     }
