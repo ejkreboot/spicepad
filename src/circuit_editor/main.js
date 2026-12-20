@@ -40,6 +40,7 @@ import { CircuitPersistence } from './CircuitPersistence.js';
 import { ComponentEditorModal } from './ComponentEditorModal.js';
 import { LibraryManager } from './LibraryManager.js';
 import { KeyboardHandler } from './KeyboardHandler.js';
+import { installAutomationApi } from './AutomationApi.js';
 
 class CircuitEditorApp {
     constructor() {
@@ -1101,4 +1102,5 @@ class CircuitEditorApp {
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
     window.circuitEditor = new CircuitEditorApp();
+    installAutomationApi(window.circuitEditor);
 });
