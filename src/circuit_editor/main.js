@@ -17,7 +17,7 @@
  *   - ResultsPlotter: Plotly-based result visualization
  *   - CircuitPersistence: save/load/autosave
  *   - KeyboardHandler: keyboard shortcut routing
- *   - StrayWireChecker: finding unconnected wires and warning before export/run
+ *   - StrayWireChecker: finding unconnected wires and warning before export
  */
 
 import '../style.css';
@@ -78,6 +78,12 @@ class CircuitEditorApp {
         this.netlistGenerator = new NetlistGenerator(this.componentManager, this.wireGraph);
         this.probeManager = new ProbeManager(this.viewport, this.wireGraph, this.componentManager);
         this.netlistGenerator.setProbeManager(this.probeManager);
+        // Wire cleanup spares wire carrying a probe, and says when it drops stray wire
+        this.wireGraph.getProbeNodeIds = () => this.probeManager.probes.map(probe => probe.nodeId);
+        this.wireGraph.onTinyStrayWiresRemoved = (count) => {
+            this._setStatus(`Removed ${count} stray wire${count === 1 ? '' : 's'} too short to see ` +
+                `(under 1 px, connected to nothing)`);
+        };
         this.textManager = new TextManager(this.viewport, {
             isTextDragEnabled: () => this._currentTool !== 'text',
             isInGroupSelection: (textId) => this.selectionManager.isInGroupSelection('text', textId)
@@ -163,8 +169,7 @@ class CircuitEditorApp {
             simulationRuntime: new SimulationRuntimeManager(),
             probeManager: this.probeManager,
             resultsPlotter: this.resultsPlotter,
-            onSave: () => this._saveToLocalStorage(),
-            confirmBeforeRun: () => this.strayWireChecker.confirmBefore('Run simulation')
+            onSave: () => this._saveToLocalStorage()
         });
 
         this.persistence = new CircuitPersistence({

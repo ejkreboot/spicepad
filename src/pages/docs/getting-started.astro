@@ -71,8 +71,9 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
   <p>Copies also go to the system clipboard, so you can paste into a circuit opened later or in another SpicePad window.</p>
 
   <h2>Finding Stray Wires</h2>
-  <p>A wire can end up connected to nothing, for example after deleting the part it led to, or off-screen where you can't see it. Click the broom button in the toolbar to find these stray wires. It selects every wire piece that touches no component pin, plus every dead end (a wire running from a loose end back to a pin or junction), and zooms to them. Press <kbd>Delete</kbd> to remove them; undo brings them back. Dead ends that carry a probe are left alone.</p>
-  <p>Stray wires don't change the simulation, but they clutter the schematic and are included in exports. Export KiCad and Run warn you when any exist, with a choice to show them or continue anyway; once you continue, you aren't asked again until the stray wires change.</p>
+  <p>A wire can end up connected to nothing, for example after deleting the part it led to, or off-screen where you can't see it. Click the broom button in the toolbar to find these stray wires. It selects every wire piece that touches no component pin, plus every dead end (a wire running from a loose end back to a pin or junction), and zooms to them. A selected wire too short to see on screen is marked with a ring. Press <kbd>Delete</kbd> to remove them; undo brings them back. Dead ends that carry a probe are left alone.</p>
+  <p>Stray wire shorter than 1 pixel, which you couldn't see or click anyway, is removed automatically whenever the schematic is opened or edited, and the status bar says how many were removed.</p>
+  <p>Stray wires don't change the simulation, but they clutter the schematic and are included in exports. Export KiCad warns you when any exist, with a choice to show them or continue anyway; once you continue, you aren't asked again until the stray wires change.</p>
   <p>To see the whole circuit at once, click the zoom-to-fit button next to the zoom level, or press <kbd>F</kbd>.</p>
 
   <h2>Putting It All Together</h2>
