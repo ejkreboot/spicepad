@@ -346,6 +346,7 @@ export class ComponentManager {
 	}
     
 	_renderComponents(ctx, viewport) {
+		const pinsPerNode = this._countPinsPerNode();
 		for (const component of this.components) {
 			const isSelected = this.selectedComponentIds.has(component.id);
 			const isHovered = !isSelected && !this.isDragging && !this.isLabelDragging && this.hoverComponent === component;
@@ -394,7 +395,7 @@ export class ComponentManager {
 			for (const pin of component.pins) {
 				const pos = component.getPinWorldPosition(pin);
 				const nodeId = this._getPinNodeId(component.id, pin.id);
-				const isFloating = this._isPinFloating(nodeId);
+				const isFloating = this._isPinFloating(nodeId, pinsPerNode);
 				const fill = isFloating ? this.floatingPinColor : this.pinFill;
 				viewport.drawCircle(pos.x, pos.y, this._pinDotRadius(viewport), fill, null, 0);
 				this._renderPinLabel(ctx, viewport, component, pin, pos);
@@ -798,11 +799,32 @@ export class ComponentManager {
 		return null;
 	}
 
-	_isPinFloating(nodeId) {
+	/**
+	 * How many component pins sit on each wire-graph node. Pins placed directly on
+	 * each other share one node, which joins them with no wire.
+	 * @returns {Map<number, number>}
+	 */
+	_countPinsPerNode() {
+		const counts = new Map();
+		for (const pinMap of this.pinNodeIdsByComponent.values()) {
+			for (const nodeId of pinMap.values()) {
+				counts.set(nodeId, (counts.get(nodeId) ?? 0) + 1);
+			}
+		}
+		return counts;
+	}
+
+	/**
+	 * A pin floats when no wire reaches its node and no other pin shares it.
+	 * @param {number | null} nodeId
+	 * @param {Map<number, number>} [pinsPerNode] from _countPinsPerNode
+	 */
+	_isPinFloating(nodeId, pinsPerNode = this._countPinsPerNode()) {
 		if (!nodeId) return true;
 		const node = this.wireGraph.getNode(nodeId);
 		if (!node) return true;
-		return this.wireGraph.getConnectionCount(nodeId) === 0;
+		if (this.wireGraph.getConnectionCount(nodeId) > 0) return false;
+		return (pinsPerNode.get(nodeId) ?? 0) < 2;
 	}
     
 	// ==================== Pin Registration ====================
