@@ -74,11 +74,21 @@ import AppLayout from '../layouts/AppLayout.astro';
               <span class="material-symbols-outlined">save</span>
               Save
             </button>
+            <button class="btn btn-secondary" id="export-kicad-btn" title="Export as a zipped KiCad project (schematic and symbol library). Unzip and open the .kicad_pro in KiCad 7 or later, or import the zip into EasyEDA Pro.">
+              <span class="material-symbols-outlined">ios_share</span>
+              Export KiCad
+            </button>
             <button class="btn btn-secondary" id="netlist-btn" title="View Netlist">
               <span class="material-symbols-outlined">code</span>
               Netlist
             </button>
             <div class="separator"></div>
+            <button class="btn btn-secondary" id="find-stray-wires-btn" title="Find stray wires: select wires that connect to nothing, so Delete removes them">
+              <span class="material-symbols-outlined">cleaning_services</span>
+            </button>
+            <button class="btn btn-secondary" id="zoom-fit-btn" title="Zoom to Fit (F)">
+              <span class="material-symbols-outlined">fit_screen</span>
+            </button>
             <span class="zoom-indicator" id="zoom-indicator">100%</span>
           </div>
                 
@@ -274,6 +284,22 @@ import AppLayout from '../layouts/AppLayout.astro';
       <div class="modal-footer">
         <button class="btn btn-secondary" id="copy-netlist-btn" type="button">Copy Netlist</button>
         <button class="btn btn-primary" id="download-netlist-btn" type="button">Download</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="stray-wire-modal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="stray-wire-modal-title">
+      <div class="modal-header">
+        <h3 id="stray-wire-modal-title">Stray wires found</h3>
+        <button class="btn btn-secondary modal-close" type="button" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p id="stray-wire-message" class="stray-wire-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="stray-wire-continue" type="button">Continue anyway</button>
+        <button class="btn btn-primary" id="stray-wire-show" type="button">Show them</button>
       </div>
     </div>
   </div>

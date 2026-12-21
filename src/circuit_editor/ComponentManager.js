@@ -25,6 +25,14 @@ export class ComponentManager {
         
 		this.components = [];
 		this.pinNodeIdsByComponent = new Map(); // componentId -> Map(pinId -> nodeId)
+		// Lets wire cleanup tell pins of placed parts from pins of deleted ones
+		this.wireGraph.getLivePinIds = () => {
+			const ids = new Set();
+			for (const pinMap of this.pinNodeIdsByComponent.values()) {
+				for (const nodeId of pinMap.values()) ids.add(nodeId);
+			}
+			return ids;
+		};
 		this.svgCache = new Map(); // definitionId -> svg render data
 		this.selectedComponentIds = new Set();
         

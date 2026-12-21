@@ -604,6 +604,29 @@ export class CanvasViewport {
     }
     
     /**
+     * Zoom and pan so a world rectangle fills the canvas
+     * @param {{minX: number, minY: number, maxX: number, maxY: number}} bounds
+     * @param {{padding?: number, maxZoom?: number, minSize?: number}} [options]
+     *   padding: screen pixels left around the rectangle; maxZoom: cap so small
+     *   areas don't fill the screen; minSize: smallest world width/height shown
+     */
+    fitToBounds(bounds, { padding = 40, maxZoom = 2, minSize = 0 } = {}) {
+        if (!bounds || !this.width || !this.height) return;
+        const cx = (bounds.minX + bounds.maxX) / 2;
+        const cy = (bounds.minY + bounds.maxY) / 2;
+        const w = Math.max(bounds.maxX - bounds.minX, minSize, 1);
+        const h = Math.max(bounds.maxY - bounds.minY, minSize, 1);
+        const availW = Math.max(this.width - padding * 2, 50);
+        const availH = Math.max(this.height - padding * 2, 50);
+        const zoom = Math.min(availW / w, availH / h, maxZoom, this.maxZoom);
+        this.zoom = Math.max(this.minZoom, zoom);
+        this.panX = this.width / (2 * this.zoom) - cx;
+        this.panY = this.height / (2 * this.zoom) - cy;
+        this.onZoomChange?.(this.zoom);
+        this.render();
+    }
+
+    /**
      * Center the view on a world position
      * @param {number} worldX 
      * @param {number} worldY 

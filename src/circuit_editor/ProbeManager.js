@@ -469,27 +469,42 @@ export class ProbeManager {
      * @param {Probe} probe
      */
     _connectProbeToNode(probe) {
-        const tipPos = this._getProbeTipPosition(probe);
-        
-        // First try to find a node directly at the tip position
-        const node = this.wireGraph.getNodeAt(tipPos.x, tipPos.y, this.hitTolerance);
-        if (node) {
-            probe.nodeId = node.id;
-            probe.connectedSegmentId = null;
-            return;
+        const target = this._findConnectionAt(this._getProbeTipPosition(probe));
+        probe.nodeId = target.nodeId;
+        probe.connectedSegmentId = target.segmentId;
+    }
+
+    /**
+     * Find what a probe tip at `pos` touches: a live node (wired, or a component
+     * pin) first, then a wire segment passing through the point.
+     *
+     * Wire edits can leave orphan nodes behind with no segments. An orphan can
+     * sit right on a live wire, so it must not capture the probe: it would form
+     * a net of its own with nothing on it, and the probed signal would be empty.
+     * @param {{x: number, y: number}} pos
+     * @returns {{nodeId: number | null, segmentId: string | null}}
+     */
+    _findConnectionAt(pos) {
+        let best = null;
+        let bestDist = Infinity;
+        for (const node of this.wireGraph.getAllNodes()) {
+            const dist = Math.hypot(node.x - pos.x, node.y - pos.y);
+            if (dist > this.hitTolerance || dist >= bestDist) continue;
+            if (!node.isComponentPin && this.wireGraph.getConnectionCount(node.id) === 0) continue;
+            best = node;
+            bestDist = dist;
         }
-        
-        // If no direct node, check if on a wire segment
-        const segmentResult = this.wireGraph.getSegmentAt(tipPos.x, tipPos.y, this.hitTolerance);
+        if (best) {
+            return { nodeId: best.id, segmentId: null };
+        }
+
+        const segmentResult = this.wireGraph.getSegmentAt(pos.x, pos.y, this.hitTolerance);
         if (segmentResult) {
-            // Use one of the segment's nodes (they're on the same net)
-            probe.nodeId = segmentResult.segment.nodeId1;
-            probe.connectedSegmentId = segmentResult.segment.id;
-            return;
+            // Either end of the segment is on the same net
+            return { nodeId: segmentResult.segment.nodeId1, segmentId: segmentResult.segment.id };
         }
-        
-        probe.nodeId = null;
-        probe.connectedSegmentId = null;
+
+        return { nodeId: null, segmentId: null };
     }
     
     /**
@@ -699,15 +714,7 @@ export class ProbeManager {
         };
         
         // Check if ghost would connect to a node
-        const tipPos = this._getProbeTipPosition(ghostProbe);
-        const node = this.wireGraph.getNodeAt(tipPos.x, tipPos.y, this.hitTolerance);
-        if (!node) {
-            // Also check wire segments
-            const segmentResult = this.wireGraph.getSegmentAt(tipPos.x, tipPos.y, this.hitTolerance);
-            ghostProbe.nodeId = segmentResult ? segmentResult.segment.nodeId1 : null;
-        } else {
-            ghostProbe.nodeId = node.id;
-        }
+        ghostProbe.nodeId = this._findConnectionAt(this._getProbeTipPosition(ghostProbe)).nodeId;
         
         ctx.save();
         ctx.globalAlpha = 0.5;

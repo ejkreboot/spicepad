@@ -5,9 +5,13 @@
 
 import { Component } from './Component.js';
 import { migrateLegacyCircuit } from '../common/legacySymbolMigration.js';
+import { exportKicadProject } from './KicadExporter.js';
+import { createZip } from '../common/zip.js';
 
 export class CircuitPersistence {
-    constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge }) {
+    constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge, confirmBeforeExport }) {
+        // Optional async check before an export (e.g. stray wires); resolves false to stop
+        this.confirmBeforeExport = confirmBeforeExport;
         this.componentManager = componentManager;
         this.wireGraph = wireGraph;
         this.probeManager = probeManager;
@@ -30,6 +34,12 @@ export class CircuitPersistence {
         });
         loadBtn?.addEventListener('click', () => fileInput?.click());
         fileInput?.addEventListener('change', (e) => this.loadFromFile(e, onCountersRestored));
+
+        document.getElementById('export-kicad-btn')?.addEventListener('click', async () => {
+            if (this.confirmBeforeExport && !(await this.confirmBeforeExport())) return;
+            const { componentCounter, designatorCounters } = getCounters();
+            this.exportKicad(componentCounter, designatorCounters);
+        });
     }
 
     serialize(componentCounter, designatorCounters) {
@@ -106,6 +116,10 @@ export class CircuitPersistence {
             }
         }
 
+        // Repair saved wiring: drop orphan nodes and join wire ends left mid-wire,
+        // before probes bind to whatever sits under their tips
+        this.wireGraph.cleanup();
+
         if (data.probes) {
             this.probeManager.fromJSON(data.probes);
         }
@@ -166,6 +180,49 @@ export class CircuitPersistence {
         const name = window.prompt('Save as:', suggestedName);
         if (!name) return;
         const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    /**
+     * Save the circuit as a zipped KiCad project: a folder holding the schematic,
+     * its symbol library (SpicePad.kicad_sym), sym-lib-table and .kicad_pro.
+     * KiCad opens the unzipped .kicad_pro; EasyEDA Pro imports the zip as it is.
+     */
+    async exportKicad(componentCounter, designatorCounters) {
+        const data = this.serialize(componentCounter, designatorCounters);
+        const build = (fileName) => {
+            const { projectName, files } = exportKicadProject(data, {
+                title: fileName.replace(/\.zip$/i, '') || 'circuit'
+            });
+            return createZip(files.map(f => ({ name: `${projectName}/${f.name}`, content: f.content })));
+        };
+        const suggestedName = 'circuit.zip';
+
+        if (window.showSaveFilePicker) {
+            try {
+                const handle = await window.showSaveFilePicker({
+                    suggestedName,
+                    types: [{ description: 'KiCad project (zip)', accept: { 'application/zip': ['.zip'] } }]
+                });
+                const writable = await handle.createWritable();
+                await writable.write(build(handle.name));
+                await writable.close();
+                return;
+            } catch (e) {
+                if (e.name === 'AbortError') return;
+                console.error('KiCad export via file picker failed, falling back to download:', e);
+            }
+        }
+
+        let name = window.prompt('Export KiCad project as:', suggestedName);
+        if (!name) return;
+        if (!/\.zip$/i.test(name)) name += '.zip';
+        const blob = new Blob([build(name)], { type: 'application/zip' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

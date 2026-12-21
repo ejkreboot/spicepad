@@ -361,9 +361,9 @@ export class WireEditor {
         }
         
         this.lastPlacedNode = finalNodeId;
-        
-        // Clean up the graph
-        this.wireGraph.cleanup();
+
+        // Clean up the graph, keeping the ends of the wire still being drawn
+        this.wireGraph.cleanup({ keep: [this.drawingStartNode, this.lastPlacedNode] });
     }
     
     _calculateLPath(x1, y1, x2, y2) {
