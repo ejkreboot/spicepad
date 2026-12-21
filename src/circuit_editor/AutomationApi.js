@@ -14,10 +14,16 @@
  *   await spicepad.run({ sim: 'tran 10u 10m', from: 5e-3 })
  *   await spicepad.plotImage(result, { show: true })   // picture of a run() result
  *   await spicepad.capturePlots({ show: true })        // pictures of the editor's plots
+ *
+ * Building a circuit (see SchematicApi.js):
+ *   spicepad.addPart({ type: 'resistor', designator: 'R1', value: '10k', x: 100, y: 100 })
+ *   spicepad.addWire({ from: 'R1.2', to: 'C1.1' })
+ *   spicepad.getConnectivity()
  */
 import { SimulationRuntimeManager } from './SimulationRuntime.js';
+import { createSchematicApi } from './SchematicApi.js';
 
-const API_VERSION = 2;
+const API_VERSION = 3;
 const DEFAULT_MAX_POINTS = 2000;
 const DEFAULT_IMAGE_SIZE = { width: 800, height: 400 };
 const OVERLAY_ID = 'spicepad-image-overlay';
@@ -61,6 +67,8 @@ export function installAutomationApi(app) {
         return ta.value;
     };
 
+    const schematic = createSchematicApi(app);
+
     const generate = (sim) => {
         const text = (sim ?? getSimulation()).trim() || 'op';
         return app.netlistGenerator.generateWithMetadata([{ type: 'custom', text }]);
@@ -92,6 +100,22 @@ export function installAutomationApi(app) {
                         'Show images (from plotImage/capturePlots, or data URLs) in a full-page overlay for a screenshot; click it to close.',
                     'saveCircuit()': 'The circuit as the same JSON the Save button writes.',
                     'loadCircuit(json)': 'Replace the circuit with a saved JSON object or string.',
+                    'newCircuit({ keepSimulation })': 'Empty the schematic (one undo step). Keeps the simulation directives unless keepSimulation: false.',
+                    'listPartTypes({ search })': 'Library part types with their pins (offsets from the symbol\'s top-left), prefix and default value.',
+                    'getPart(designator or id)': 'One placed part: id, type, value, position, rotation, bounds, and each pin\'s ref, position and net.',
+                    'addPart({ type, designator, value, x, y, rotation, anchor, at, params, snap })':
+                        'Place a part. x/y is the top-left of the unrotated symbol, or pass anchor: "<pin>" with at: [x, y] to put that pin there. '
+                        + 'Pins snap to the 10-unit grid unless snap: false. Net flags need designator (the net name). Returns getPart() of the new part plus any warnings.',
+                    'listSubcircuits()': 'Saved subcircuits: library symbols and ones already used in this circuit, with pins, params and the parts using them.',
+                    'addSubcircuit({ name | definition, designator, x, y, rotation, anchor, at, params })':
+                        'Place a saved subcircuit by name, or a new one from .subckt text (definition). params sets its parameters.',
+                    'deletePart(designator or id, { keepWires })': 'Delete a part. As in the editor, wires touching its pins go with them unless keepWires: true.',
+                    'addWire({ from, to, via, route, snap })':
+                        'Draw a wire. from/to: a pin ("R1.2", { part, pin }) or a point ({ x, y } / [x, y]). A point in the middle of a wire splits it, making a junction. '
+                        + 'via: points to pass through; route: auto | hv | vh for the corners. Returns the points, the net it joined (with its pins), junctions made, crossings and warnings.',
+                    'listWires()': 'Every wire run between pins, junctions and loose ends: from, to, points and net.',
+                    'deleteWire(target)': 'Delete one wire run: a point on it, { from, to } (its two ends), or a wire object from addWire/listWires.',
+                    'getConnectivity()': 'Each net with the pins on it ("R1.2"), plus net flags and probes; unconnectedPins; warnings for pins or wire ends touching a wire without joining it.',
                 },
             };
         },
@@ -104,6 +128,10 @@ export function installAutomationApi(app) {
                     value: c.meta?.valueText ?? c.meta?.definition?.defaultValue ?? null,
                     type: c.meta?.definition?.componentType || c.name || null,
                     name: c.name || null,
+                    id: c.id,
+                    x: c.x,
+                    y: c.y,
+                    rotation: c.rotation || 0,
                 }));
         },
 
@@ -281,6 +309,8 @@ export function installAutomationApi(app) {
         saveCircuit() {
             return app.persistence.serialize(app._componentCounter, app._designatorCounters);
         },
+
+        ...schematic,
 
         loadCircuit(json) {
             const data = typeof json === 'string' ? JSON.parse(json) : json;

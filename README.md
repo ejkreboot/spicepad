@@ -107,7 +107,7 @@ r.analyses[0].vectors.map(v => [v.name, v.stats])
 | Function | What it does |
 | --- | --- |
 | `help()` | API version and a one-line description of each function. |
-| `listComponents()` | Placed parts (net flags excluded) with designator, value and type. |
+| `listComponents()` | Placed parts (net flags excluded) with designator, value, type (`primitive`/`subcircuit`), id, position and rotation. |
 | `getValue(designator)` / `setValue(designator, value)` | Read or change a part's value text. Designators are case-insensitive. `setValue` throws for subcircuit instances, saves to local storage and re-renders. |
 | `listNets()` | Net names as they appear in the generated netlist. |
 | `listProbes()` | Placed probes and the net or source each measures. |
@@ -147,6 +147,65 @@ spicepad.hideImages()
 
 Images come back as data URLs, which are large (around 50–100 KB). An agent that only needs to look at a plot should use `show: true` and take a screenshot, and return something small from the call, such as `(await spicepad.capturePlots({ show: true })).length`, so the data URL does not end up in its tool output.
 
+### Building circuits
+
+Parts, subcircuits and wires can be added and removed through the API ([`SchematicApi.js`](src/circuit_editor/SchematicApi.js)). Each edit is one undo step and is autosaved, like an edit made with the mouse.
+
+```js
+spicepad.newCircuit()                                   // empty schematic, keeps the sim directives
+spicepad.addPart({ type: 'ac_voltage', designator: 'V1', value: 'AC 1', anchor: '1', at: [100, 200], rotation: 90 })
+spicepad.addPart({ type: 'resistor', value: '1k', anchor: '1', at: [160, 140] })     // gets the next free R
+spicepad.addPart({ type: 'capacitor', value: '159n', anchor: 'A', at: [260, 200], rotation: 90 })
+spicepad.addPart({ type: 'ground', anchor: 'GND', at: [100, 300] })
+spicepad.addPart({ type: 'net_flag', designator: 'VOUT', anchor: '1', at: [260, 200] })
+spicepad.addWire({ from: 'V1.1', to: 'R1.1', route: 'vh' })
+spicepad.addWire({ from: 'R1.2', to: 'C1.1' })
+spicepad.addWire({ from: 'V1.2', to: 'GND' })
+spicepad.addWire({ from: 'C1.2', to: [100, 270], route: 'vh' })  // lands mid-wire: makes a T junction
+spicepad.getConnectivity()
+// { nets: [{ net: '0', pins: ['V1.2', 'C1.2'], ground: true },
+//          { net: '1', pins: ['V1.1', 'R1.1'] },
+//          { net: 'VOUT', pins: ['R1.2', 'C1.1'], flags: ['VOUT'] }], unconnectedPins: [] }
+```
+
+Coordinates are world units on a 10-unit grid. **Pins** are written `<designator>.<pin>`, where the pin is its id or its name (`R1.1`, `R1.A`, `Q1.B`); a one-pin part such as `GND` needs no pin. Parts are named by designator or by the `id` that `addPart` returns. Net flags and grounds share names, so use their id when there is more than one.
+
+| Function | What it does |
+| --- | --- |
+| `listPartTypes({ search })` | Library part types: `type` (pass to `addPart`), kind, designator prefix, default value, size, and pins with their offsets from the symbol's top-left. |
+| `getPart(ref)` | One placed part: id, designator, type, kind, value (or subcircuit and params), position, rotation, bounds, and each pin's `ref`, position and current net. |
+| `addPart(opts)` | Place a part; returns `getPart()` of it, plus `warnings`. Options below. |
+| `listSubcircuits()` | Subcircuits that can be placed by name: library symbols (`source: 'library'`) and ones already used in this circuit (`source: 'circuit'`), with pins, params and `usedBy`. |
+| `addSubcircuit(opts)` | Place a saved subcircuit by `name`, or a new one from `.subckt` text in `definition` (the palette's Subcircuit tool without the dialog). Takes the same placement options as `addPart`, and `params` (e.g. `{ ratio: 0.25 }`, checked against the `.subckt` line). A clashing name is renamed and a warning says so. |
+| `deletePart(ref, { keepWires })` | Delete a part. As in the editor, wire segments touching its pins go too; with `keepWires: true` they stay, so a replacement placed on the same pins reconnects. A flag or ground sitting on another part's pin never takes that pin's connection with it. |
+| `addWire(opts)` | Draw a wire. Options below. |
+| `listWires()` | Every wire run, from pin, junction or loose end to the next, through its bends: `{ from, to, points, net }`. |
+| `deleteWire(target)` | Delete one wire run, named by a point on it (`[x, y]`), by its ends (`{ from: 'R1.2', to: 'C1.1' }`), or by a wire object from `addWire`/`listWires` (removes exactly its points). |
+| `getConnectivity()` | `{ nets, unconnectedPins, warnings }`. Each net lists its element pins, the net flags naming it, voltage probes on it, and `ground: true` for node 0. `unconnectedPins` are pins alone on their net. `warnings` lists pins and wire ends that sit on a wire without being joined to it, which look connected on screen but are not. |
+| `newCircuit({ keepSimulation })` | Empty the schematic as one undo step; the directives box is kept unless `keepSimulation: false`. |
+
+`addPart` options:
+
+- `type` – a type from `listPartTypes()`; its display name or subcircuit name also work if unambiguous.
+- `designator` – optional; defaults to the next free one (`R3`). Must be unused. For a `net_flag` it is the net's name, and is required.
+- `value` – value text (`'10k'`, `'AC 1'`, `'DC 5'`); defaults to the library default. Subcircuits take `params` instead.
+- `x`, `y` – top-left of the unrotated symbol; or `at: [x, y]` with `anchor: '<pin>'` to put that pin at the point, which is usually easier.
+- `rotation` – `0`, `90`, `180` or `270` (clockwise, about the symbol's center).
+- `snap` – default `true`: pins are put on the grid (the part moves less than half a grid step, and a warning says so).
+
+Warnings come back when the part overlaps another, or when a pin lands in the middle of a wire: as in the editor, only one-pin symbols (flags, grounds) join a wire they are dropped on, so end a wire on the pin instead. A pin landing on a wire end or another pin connects to it.
+
+`addWire` options:
+
+- `from`, `to` – a pin (`'R1.2'`, `{ part: 'R1', pin: '2' }`, or a pin object from `getPart`) or a point (`[x, y]` or `{ x, y }`). A point in the middle of an existing wire splits it, making a T junction; a point on a wire end or bend joins there.
+- `via` – points the wire passes through, in order.
+- `route` – corners between points: `'auto'` (the longer leg first, as the wire tool does), `'hv'` (horizontal first) or `'vh'` (vertical first).
+- `snap` – default `true`: points are moved to the grid (with a warning).
+
+It returns `{ from, to, points, net, junctions, crossings, warnings }`: `net` is the net the wire is now on, with its pins; `junctions` are points where three or more wires now meet along it, including existing wire ends that land on the new wire, which are joined too. `crossings` are wires it crosses, which stay unconnected, as on any schematic. `warnings` flag a wire that runs over a pin without connecting to it, or along an existing wire.
+
+Numbered net names (`1`, `2`, …) are given out afresh each time the netlist is generated, so read them from the latest `getConnectivity()` or `getPart()` rather than keeping them. Name a net with a flag to keep its name fixed.
+
 ## Architecture
 
 SpicePad is built with a clean, modular architecture:
@@ -184,7 +243,8 @@ spicepad/
 │   │   ├── NetlistGenerator.js
 │   │   ├── SelectionManager.js
 │   │   ├── UndoManager.js
-│   │   └── AutomationApi.js  # window.spicepad scripting API
+│   │   ├── AutomationApi.js  # window.spicepad scripting API
+│   │   └── SchematicApi.js   # its part/wire/connectivity calls
 │   ├── symbol_editor/      # Symbol/component editor
 │   ├── common/              # Shared utilities and libraries
 │   └── style.css           # Global styles
