@@ -151,7 +151,7 @@ class ChatPane {
         this.stopBtn?.addEventListener('click', () => this.stop());
 
         // Key form
-        $('chat-key-form')?.addEventListener('submit', (event) => {
+        $('chat-onboarding')?.addEventListener('submit', (event) => {
             event.preventDefault();
             this._connectKey();
         });
