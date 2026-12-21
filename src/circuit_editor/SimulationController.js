@@ -376,7 +376,6 @@ export class SimulationController {
 
     _finishSimulationRun() {
         let failedCount = 0;
-        console.log('Simulation results:', this._simResults);
         this._simResults.forEach((result) => {
             const plotId = `${result.analysisType || 'plot'}-${result.idx + 1}-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
             this._appendDebugConsole(`\n=== ${result.label} (${result.analysisType}) ===`);

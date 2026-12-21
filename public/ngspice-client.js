@@ -1,9 +1,14 @@
+// A wasm heap can grow but never shrink, so a worker keeps the memory of its largest
+// run. Past this size the worker is dropped after the run to give that memory back.
+const MAX_IDLE_HEAP_BYTES = 512 * 1024 * 1024;
+
 export class NgspiceLibraryClient {
 	constructor({ workerUrl = 'ngspice-worker.js', assetBaseUrl = './' } = {}) {
 		this.workerUrl = workerUrl;
 		this.assetBaseUrl = assetBaseUrl;
 		this.worker = null;
 		this.initPromise = null;
+		this.rejectInit = null;
 		this.currentRun = null;
 		this.requestId = 0;
 	}
@@ -13,32 +18,32 @@ export class NgspiceLibraryClient {
 			return this.initPromise;
 		}
 
-		this.worker = new Worker(this.workerUrl);
-		this.worker.addEventListener('message', (event) => this.#handleMessage(event.data));
-		this.worker.addEventListener('error', (event) => {
-			const message = event.message || 'Worker error';
-			if (this.currentRun) {
-				this.currentRun.reject(new Error(message));
-				this.currentRun = null;
-			}
+		const worker = new Worker(this.workerUrl);
+		this.worker = worker;
+		worker.addEventListener('message', (event) => this.#handleMessage(event.data));
+		worker.addEventListener('error', (event) => {
+			// Ignore late errors from a worker that has already been replaced
+			if (this.worker !== worker) return;
+			this.dispose(new Error(event.message || 'Worker error'));
 		});
 
 		this.initPromise = new Promise((resolve, reject) => {
+			this.rejectInit = reject;
 			const initRequestId = ++this.requestId;
 			const handleReady = (event) => {
 				const data = event.data || {};
 				if (data.type === 'ready' && data.requestId === initRequestId) {
-					this.worker.removeEventListener('message', handleReady);
+					worker.removeEventListener('message', handleReady);
 					resolve();
 				}
 				if (data.type === 'error' && data.requestId === initRequestId) {
-					this.worker.removeEventListener('message', handleReady);
+					worker.removeEventListener('message', handleReady);
 					reject(new Error(data.message || 'Failed to initialize ngspice library worker.'));
 				}
 			};
 
-			this.worker.addEventListener('message', handleReady);
-			this.worker.postMessage({
+			worker.addEventListener('message', handleReady);
+			worker.postMessage({
 				type: 'init',
 				requestId: initRequestId,
 				config: {
@@ -104,14 +109,20 @@ export class NgspiceLibraryClient {
 		});
 	}
 
-	dispose() {
-		if (this.worker) {
-			this.worker.terminate();
-			this.worker = null;
-		}
-
+	/**
+	 * Terminate the worker and reject any pending init or run with `reason`.
+	 * The client stays usable: the next run() starts a fresh worker.
+	 */
+	dispose(reason = new Error('ngspice worker was disposed.')) {
+		const { worker, currentRun, rejectInit } = this;
+		this.worker = null;
 		this.currentRun = null;
 		this.initPromise = null;
+		this.rejectInit = null;
+
+		worker?.terminate();
+		rejectInit?.(reason); // no-op if init already settled
+		currentRun?.reject(reason);
 	}
 
 	#handleMessage(data) {
@@ -139,9 +150,6 @@ export class NgspiceLibraryClient {
 		}
 
 		if (data.type === 'debug') {
-			if (data.event !== 'data-callback' && data.event !== 'data-init-callback') {
-				console.debug('[ngspice-lib]', data.event, data.details || {});
-			}
 			callbacks.onDebug?.(data);
 			return;
 		}
@@ -161,6 +169,7 @@ export class NgspiceLibraryClient {
 				analyses: data.analyses || [],
 			});
 			this.currentRun = null;
+			this.#releaseLargeHeap(data.heapBytes);
 			return;
 		}
 
@@ -170,6 +179,14 @@ export class NgspiceLibraryClient {
 			error.stderr = log.stderr.join('\n');
 			this.currentRun.reject(error);
 			this.currentRun = null;
+			this.#releaseLargeHeap(data.heapBytes);
+		}
+	}
+
+	/** Drop an idle worker whose heap has grown large; the next run() starts a fresh one. */
+	#releaseLargeHeap(heapBytes) {
+		if (heapBytes > MAX_IDLE_HEAP_BYTES) {
+			this.dispose();
 		}
 	}
 }

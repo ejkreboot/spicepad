@@ -257,8 +257,6 @@ class CircuitEditorApp {
         
         // Initial render
         this.viewport.render();
-        
-        console.log('Circuit Editor initialized');
     }
 
     // ==================== Modal State ====================

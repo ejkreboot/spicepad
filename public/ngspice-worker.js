@@ -8,6 +8,11 @@ const MODEL_FILES = [
 	'xtraevt.cm',
 ];
 
+// Heap addresses: always convert byte offsets to typed-array indices with >>> (unsigned),
+// never >>. The heap can grow past 2 GB, and WASM hands pointers to JS as signed 32-bit
+// values; >> would turn any address at or above 2 GB into a negative index, which reads
+// undefined/NaN and silently drops writes.
+
 // vecvaluesall struct offsets (used by onData callback during simulation)
 const VECVALUESALL_COUNT_OFFSET = 0;
 const VECVALUESALL_VALUES_OFFSET = 8;
@@ -30,6 +35,17 @@ const VECINFO_NAME_OFFSET = 4;
 
 // ngspice vector type flag for complex data
 const VF_COMPLEX = 0x400;
+
+// ngspice simvec types (enum simvar_type in ngspice/sim.h)
+const SV_VOLTAGE = 3;
+const SV_CURRENT = 4;
+
+// Analyses whose plots hold node voltages and branch currents
+const NODE_ANALYSIS_TYPES = new Set(['tran', 'ac', 'dc', 'op']);
+
+// Scale vector names ngspice gives .dc plots (source, temperature or resistor sweep).
+// These are typed as ordinary voltages/currents, so they can only be told apart by name.
+const DC_SWEEP_NAME = /^(v|i|temp|res)-sweep$/i;
 
 // Analysis types that produce scalar results (no sweep)
 const SCALAR_ANALYSIS_TYPES = new Set(['op', 'tf', 'sens']);
@@ -75,9 +91,16 @@ self.addEventListener('message', async (event) => {
 			type: 'error',
 			requestId: data.requestId,
 			message: error instanceof Error ? error.message : String(error),
+			heapBytes: heapSize(),
 		});
 	}
 });
+
+// Current wasm heap size, or 0 if the module has not loaded. The heap never shrinks,
+// so the client uses this to decide when to replace the worker.
+function heapSize() {
+	return self.Module?.HEAPU8?.length ?? 0;
+}
 
 async function runSimulation(requestId, netlist) {
 	if (!netlist.trim()) {
@@ -126,6 +149,7 @@ async function runSimulation(requestId, netlist) {
 				finalTime: currentRun.finalTime,
 				progress: currentRun.lastProgress,
 				analyses,
+				heapBytes: heapSize(),
 			},
 			transferables,
 		);
@@ -167,7 +191,7 @@ function readAllPlotNames() {
 	const names = [];
 	let offset = plotsPtr;
 	while (true) {
-		const strPtr = HEAPU32[offset >> 2];
+		const strPtr = HEAPU32[offset >>> 2];
 		if (!strPtr) {
 			break;
 		}
@@ -186,7 +210,7 @@ function readAllVecNames(plotName) {
 	const names = [];
 	let offset = vecsPtr;
 	while (true) {
-		const strPtr = HEAPU32[offset >> 2];
+		const strPtr = HEAPU32[offset >>> 2];
 		if (!strPtr) {
 			break;
 		}
@@ -221,15 +245,16 @@ function extractPlotAnalysis(plotName) {
 			continue;
 		}
 
-		const typeFlags = HEAP32[(infoPtr + VECTOR_INFO_TYPE_OFFSET) >> 2];
+		const typeFlags = HEAP32[(infoPtr + VECTOR_INFO_TYPE_OFFSET) >>> 2];
 		// SV_TIME=1, SV_FREQUENCY=2 are scale (independent) vectors
 		const svType = typeFlags & 0xFF;
-		const isScale = svType === 1 || svType === 2;
+		const isScale =
+			svType === 1 || svType === 2 || (analysisType === 'dc' && DC_SWEEP_NAME.test(vecName));
 
 		if (isScale) {
 			sweepVec = { name: vecName, ...vecData };
 		} else {
-			dataVecs.push({ name: canonicalVectorName(vecName), ...vecData });
+			dataVecs.push({ name: canonicalVectorName(vecName, svType, analysisType), ...vecData });
 		}
 	}
 
@@ -242,29 +267,40 @@ function extractPlotAnalysis(plotName) {
 
 /**
  * ngspice names node vectors inconsistently: numeric nodes as "V(1)" but named
- * nodes bare ("vcc"), and source currents as "v1#branch". Normalize to the
- * v(node) / i(source) form the editor asks for.
+ * nodes bare ("vcc"), and source currents as "v1#branch". In node-solution plots
+ * (tran/ac/dc/op), normalize voltages to v(node) and branch currents to i(source).
+ * Everything else keeps its ngspice name: tf/noise/sens/pz results (some of which
+ * ngspice types as voltages), device parameters ("@r1[i]") and internal nodes
+ * ("q1#base").
  */
-function canonicalVectorName(name) {
-	const branch = name.match(/^(.+)#branch$/i);
-	if (branch) {
-		return `i(${branch[1]})`;
-	}
-	// Already an expression (V(1)), a device parameter (@r1[i]) or an internal node (q1#base)
-	if (/[()@[#]/.test(name)) {
+function canonicalVectorName(name, svType, analysisType) {
+	if (!NODE_ANALYSIS_TYPES.has(analysisType)) {
 		return name;
 	}
-	return `v(${name})`;
+	if (svType === SV_CURRENT) {
+		const branch = name.match(/^(.+)#branch$/i);
+		return branch ? `i(${branch[1]})` : name;
+	}
+	if (svType === SV_VOLTAGE) {
+		const numeric = name.match(/^V\(([^()]+)\)$/);
+		if (numeric) {
+			return `v(${numeric[1]})`;
+		}
+		if (!/[()@[#]/.test(name)) {
+			return `v(${name})`;
+		}
+	}
+	return name;
 }
 
 function readVectorData(infoPtr, readImag) {
-	const length = HEAP32[(infoPtr + VECTOR_INFO_LENGTH_OFFSET) >> 2];
+	const length = HEAP32[(infoPtr + VECTOR_INFO_LENGTH_OFFSET) >>> 2];
 	if (length <= 0) {
 		return null;
 	}
 
-	const realDataPtr = HEAPU32[(infoPtr + VECTOR_INFO_REALDATA_OFFSET) >> 2];
-	const compDataPtr = HEAPU32[(infoPtr + VECTOR_INFO_IMAGDATA_OFFSET) >> 2];
+	const realDataPtr = HEAPU32[(infoPtr + VECTOR_INFO_REALDATA_OFFSET) >>> 2];
+	const compDataPtr = HEAPU32[(infoPtr + VECTOR_INFO_IMAGDATA_OFFSET) >>> 2];
 
 	// For complex vectors (AC analysis), ngspice stores data as an array of
 	// ngcomplex_t structs ({double real; double imag;}) in the compdata field,
@@ -272,7 +308,7 @@ function readVectorData(infoPtr, readImag) {
 	if (!realDataPtr && compDataPtr && readImag) {
 		const real = new Float64Array(length);
 		const imag = new Float64Array(length);
-		const baseIdx = compDataPtr >> 3; // byte offset to float64 index
+		const baseIdx = compDataPtr >>> 3; // byte offset to float64 index
 		for (let i = 0; i < length; i++) {
 			real[i] = HEAPF64[baseIdx + i * 2];
 			imag[i] = HEAPF64[baseIdx + i * 2 + 1];
@@ -285,13 +321,13 @@ function readVectorData(infoPtr, readImag) {
 	}
 
 	const real = new Float64Array(length);
-	real.set(HEAPF64.subarray(realDataPtr >> 3, (realDataPtr >> 3) + length));
+	real.set(HEAPF64.subarray(realDataPtr >>> 3, (realDataPtr >>> 3) + length));
 
 	let imag = null;
 	if (readImag && compDataPtr) {
 		// If both realdata and compdata exist, compdata holds ngcomplex_t structs
 		imag = new Float64Array(length);
-		const baseIdx = compDataPtr >> 3;
+		const baseIdx = compDataPtr >>> 3;
 		for (let i = 0; i < length; i++) {
 			imag[i] = HEAPF64[baseIdx + i * 2 + 1];
 		}
@@ -360,6 +396,10 @@ function inferUnit(vectorName) {
 	const lower = vectorName.toLowerCase();
 	if (lower === 'time') return 's';
 	if (lower === 'frequency') return 'Hz';
+	if (lower === 'v-sweep') return 'V';
+	if (lower === 'i-sweep') return 'A';
+	if (lower === 'temp-sweep') return '°C';
+	if (lower === 'res-sweep') return 'Ω';
 	if (/^v\(/.test(lower) || /^v_/.test(lower)) return 'V';
 	if (/^i\(/.test(lower) || /^i_/.test(lower)) return 'A';
 	if (/^p\(/.test(lower)) return 'W';
@@ -607,14 +647,8 @@ function onControlledExit(status, immediate, fromQuit) {
 }
 
 function onData(vecvaluesAllPtr, vectorCount) {
-	const currentTime = readCurrentTimeFromData(vecvaluesAllPtr, vectorCount);
-	postDebug('data-callback', {
-		vecvaluesAllPtr,
-		vectorCount,
-		currentTime,
-		timeVectorName: currentRun?.timeVectorName,
-	});
-	emitProgress(false, currentTime);
+	// Runs once per time point: keep it cheap and don't post a message from here
+	emitProgress(false, readCurrentTimeFromData(vecvaluesAllPtr, vectorCount));
 	return 0;
 }
 
@@ -685,13 +719,13 @@ function readLatestVectorValue(vectorName) {
 		return null;
 	}
 
-	const realDataPtr = HEAPU32[(vectorInfoPtr + VECTOR_INFO_REALDATA_OFFSET) >> 2];
-	const length = HEAP32[(vectorInfoPtr + VECTOR_INFO_LENGTH_OFFSET) >> 2];
+	const realDataPtr = HEAPU32[(vectorInfoPtr + VECTOR_INFO_REALDATA_OFFSET) >>> 2];
+	const length = HEAP32[(vectorInfoPtr + VECTOR_INFO_LENGTH_OFFSET) >>> 2];
 	if (!realDataPtr || length <= 0) {
 		return null;
 	}
 
-	return HEAPF64[(realDataPtr >> 3) + length - 1];
+	return HEAPF64[(realDataPtr >>> 3) + length - 1];
 }
 
 function readCurrentTimeFromData(vecvaluesAllPtr, vectorCount) {
@@ -699,26 +733,26 @@ function readCurrentTimeFromData(vecvaluesAllPtr, vectorCount) {
 		return null;
 	}
 
-	const count = vectorCount || HEAP32[(vecvaluesAllPtr + VECVALUESALL_COUNT_OFFSET) >> 2];
-	const valuesPtr = HEAPU32[(vecvaluesAllPtr + VECVALUESALL_VALUES_OFFSET) >> 2];
+	const count = vectorCount || HEAP32[(vecvaluesAllPtr + VECVALUESALL_COUNT_OFFSET) >>> 2];
+	const valuesPtr = HEAPU32[(vecvaluesAllPtr + VECVALUESALL_VALUES_OFFSET) >>> 2];
 	if (!valuesPtr || count <= 0) {
 		return null;
 	}
 
 	for (let index = 0; index < count; index += 1) {
-		const vecvaluePtr = HEAPU32[(valuesPtr >> 2) + index];
+		const vecvaluePtr = HEAPU32[(valuesPtr >>> 2) + index];
 		if (!vecvaluePtr) {
 			continue;
 		}
 
-		const namePtr = HEAPU32[(vecvaluePtr + VECVALUES_NAME_OFFSET) >> 2];
+		const namePtr = HEAPU32[(vecvaluePtr + VECVALUES_NAME_OFFSET) >>> 2];
 		const name = namePtr ? Module.UTF8ToString(namePtr) : '';
 		const isScale = HEAPU8[vecvaluePtr + VECVALUES_IS_SCALE_OFFSET] !== 0;
 		if (!isScale && name !== 'time' && name !== currentRun?.timeVectorName) {
 			continue;
 		}
 
-		return HEAPF64[(vecvaluePtr + VECVALUES_REAL_OFFSET) >> 3];
+		return HEAPF64[(vecvaluePtr + VECVALUES_REAL_OFFSET) >>> 3];
 	}
 
 	return null;
@@ -729,19 +763,19 @@ function findTimeVectorName(vecinfoAllPtr) {
 		return null;
 	}
 
-	const count = HEAP32[(vecinfoAllPtr + VECINFOALL_COUNT_OFFSET) >> 2];
-	const vecsPtr = HEAPU32[(vecinfoAllPtr + VECINFOALL_VECS_OFFSET) >> 2];
+	const count = HEAP32[(vecinfoAllPtr + VECINFOALL_COUNT_OFFSET) >>> 2];
+	const vecsPtr = HEAPU32[(vecinfoAllPtr + VECINFOALL_VECS_OFFSET) >>> 2];
 	if (!vecsPtr || count <= 0) {
 		return null;
 	}
 
 	for (let index = 0; index < count; index += 1) {
-		const vecinfoPtr = HEAPU32[(vecsPtr >> 2) + index];
+		const vecinfoPtr = HEAPU32[(vecsPtr >>> 2) + index];
 		if (!vecinfoPtr) {
 			continue;
 		}
 
-		const namePtr = HEAPU32[(vecinfoPtr + VECINFO_NAME_OFFSET) >> 2];
+		const namePtr = HEAPU32[(vecinfoPtr + VECINFO_NAME_OFFSET) >>> 2];
 		if (!namePtr) {
 			continue;
 		}
@@ -817,9 +851,9 @@ function allocateCStringArray(lines) {
 	const arrayPointer = _malloc((stringPointers.length + 1) * pointerSize);
 
 	stringPointers.forEach((pointer, index) => {
-		HEAPU32[(arrayPointer >> 2) + index] = pointer;
+		HEAPU32[(arrayPointer >>> 2) + index] = pointer;
 	});
-	HEAPU32[(arrayPointer >> 2) + stringPointers.length] = 0;
+	HEAPU32[(arrayPointer >>> 2) + stringPointers.length] = 0;
 
 	return { arrayPointer, stringPointers };
 }

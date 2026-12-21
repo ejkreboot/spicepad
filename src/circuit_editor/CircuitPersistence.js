@@ -271,7 +271,6 @@ export class CircuitPersistence {
                 const data = JSON.parse(stored);
                 const counters = this.deserialize(data);
                 onCountersRestored?.(counters);
-                console.log('Loaded circuit from localStorage');
             }
         } catch (error) {
             console.error('Failed to load from localStorage:', error);
