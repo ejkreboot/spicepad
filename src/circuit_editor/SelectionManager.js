@@ -1,5 +1,10 @@
 /**
- * SelectionManager - Marquee selection and group dragging for components and wires.
+ * SelectionManager - Marquee selection and group dragging for components, wires,
+ * text labels and probes.
+ *
+ * Component and wire selection lives here; text and probe selection lives in their
+ * managers (a click on one selects it there), and this class reads and writes it so
+ * a marquee picks them up and group moves and deletes take them along.
  */
 
 export class SelectionManager {
@@ -15,6 +20,10 @@ export class SelectionManager {
         this.selectedComponentIds = new Set();
         this.selectedSegmentIds = new Set();
 
+        // Set by attachAnnotations once the text and probe managers exist
+        this.textManager = null;
+        this.probeManager = null;
+
         this.isMarqueeActive = false;
         this.marqueeStart = null;
         this.marqueeEnd = null;
@@ -26,18 +35,60 @@ export class SelectionManager {
         this._setupRenderHook();
     }
 
+    /**
+     * Include text labels and probes in marquee selection, group moves and deletes
+     * @param {import('./TextManager.js').TextManager} textManager
+     * @param {import('./ProbeManager.js').ProbeManager} probeManager
+     */
+    attachAnnotations(textManager, probeManager) {
+        this.textManager = textManager;
+        this.probeManager = probeManager;
+    }
+
     clearSelection() {
         this.selectedComponentIds.clear();
         this.selectedSegmentIds.clear();
+        this.textManager?.selectedTextIds.clear();
+        this.probeManager?.selectedProbeIds.clear();
         this._applySelectionToManagers();
     }
 
+    /** Number of selected items of every kind */
+    selectionCount() {
+        return this.selectedComponentIds.size +
+            this.selectedSegmentIds.size +
+            (this.textManager?.selectedTextIds.size ?? 0) +
+            (this.probeManager?.selectedProbeIds.size ?? 0);
+    }
+
+    hasSelection() {
+        return this.selectionCount() > 0;
+    }
+
     /**
-     * Delete all currently selected components and wire segments
+     * Whether pressing on this text or probe should move the whole selection rather
+     * than just the one item
+     * @param {'text' | 'probe'} kind
+     * @param {string} id
+     */
+    isInGroupSelection(kind, id) {
+        const selected = kind === 'text' ? this.textManager?.selectedTextIds : this.probeManager?.selectedProbeIds;
+        return Boolean(selected?.has(id)) && this.selectionCount() > 1;
+    }
+
+    /**
+     * Delete everything selected: components, wire segments, text labels and probes
      * @returns {boolean} True if anything was deleted
      */
     deleteSelected() {
-        const hadSelection = this.selectedComponentIds.size > 0 || this.selectedSegmentIds.size > 0;
+        const hadSelection = this.hasSelection();
+
+        for (const textId of Array.from(this.textManager?.selectedTextIds ?? [])) {
+            this.textManager.removeText(textId);
+        }
+        for (const probeId of Array.from(this.probeManager?.selectedProbeIds ?? [])) {
+            this.probeManager.removeProbe(probeId);
+        }
         
         // Delete selected components
         for (const componentId of this.selectedComponentIds) {
@@ -109,12 +160,16 @@ export class SelectionManager {
         }
         const hitComponent = this.componentManager.getComponentAt(snapped.x, snapped.y);
         const hitSegment = this.wireGraph.getSegmentAt(snapped.x, snapped.y, this.wireEditor.segmentHitTolerance ?? 5);
-        const hasSelection = this.selectedComponentIds.size > 0 || this.selectedSegmentIds.size > 0;
 
-        if (hasSelection) {
+        if (this.hasSelection()) {
             const hitSelectedComponent = hitComponent && this.selectedComponentIds.has(hitComponent.id);
             const hitSelectedSegment = hitSegment && this.selectedSegmentIds.has(hitSegment.segment.id);
-            if (hitSelectedComponent || hitSelectedSegment) {
+            // The text and probe managers pass presses on group-selected items through to here
+            const hitText = this.textManager?.getTextAt(worldX, worldY);
+            const hitProbe = this.probeManager?.getProbeAt(snapped.x, snapped.y);
+            const hitSelectedText = hitText && this.textManager.selectedTextIds.has(hitText.id);
+            const hitSelectedProbe = hitProbe && this.probeManager.selectedProbeIds.has(hitProbe.id);
+            if (hitSelectedComponent || hitSelectedSegment || hitSelectedText || hitSelectedProbe) {
                 this._beginGroupDrag(snapped);
                 return true;
             }
@@ -200,12 +255,27 @@ export class SelectionManager {
 
         const { movedNodeIds, nodeStartPositions } = this._collectMovableNodes();
 
+        const textPositions = new Map();
+        for (const text of this.textManager?.texts ?? []) {
+            if (this.textManager.selectedTextIds.has(text.id)) {
+                textPositions.set(text.id, { x: text.x, y: text.y });
+            }
+        }
+        const probePositions = new Map();
+        for (const probe of this.probeManager?.probes ?? []) {
+            if (this.probeManager.selectedProbeIds.has(probe.id)) {
+                probePositions.set(probe.id, { x: probe.x, y: probe.y });
+            }
+        }
+
         this.groupDrag = {
             startWorld,
             wireState,
             componentPositions,
             movedNodeIds,
-            nodeStartPositions
+            nodeStartPositions,
+            textPositions,
+            probePositions
         };
     }
 
@@ -219,6 +289,7 @@ export class SelectionManager {
         this._applyComponentDelta(dx, dy);
         this._applyWireDelta(dx, dy);
         this._fixDiagonalSegments(this.groupDrag.movedNodeIds);
+        this._applyAnnotationDelta(dx, dy);
     }
 
     _finishGroupDrag() {
@@ -228,8 +299,27 @@ export class SelectionManager {
             if (component) this.componentManager.connectPinsToWires(component);
         }
         this.wireGraph.cleanup();
+        // Probe tips now sit on the moved wires (or wherever they were dropped)
+        this.probeManager?.refreshConnections();
         this.groupDrag = null;
         this.onGroupDragComplete?.();
+    }
+
+    _applyAnnotationDelta(dx, dy) {
+        if (!this.groupDrag) return;
+        // The delta is whole grid steps, so each item keeps its offset from the grid
+        for (const [textId, start] of this.groupDrag.textPositions) {
+            const text = this.textManager.getText(textId);
+            if (!text) continue;
+            text.x = start.x + dx;
+            text.y = start.y + dy;
+        }
+        for (const [probeId, start] of this.groupDrag.probePositions) {
+            const probe = this.probeManager.probes.find(p => p.id === probeId);
+            if (!probe) continue;
+            probe.x = start.x + dx;
+            probe.y = start.y + dy;
+        }
     }
 
     _applyComponentDelta(dx, dy) {
@@ -324,6 +414,33 @@ export class SelectionManager {
                 node2.y >= minY && node2.y <= maxY;
             if (inside) {
                 this.selectedSegmentIds.add(segment.id);
+            }
+        }
+
+        // Text labels count when wholly inside, like components
+        if (this.textManager) {
+            this.textManager.selectedTextIds = new Set();
+            for (const text of this.textManager.texts) {
+                const bounds = this.textManager.getTextBounds(text);
+                if (!bounds) continue;
+                const inside =
+                    bounds.x >= minX &&
+                    bounds.y >= minY &&
+                    bounds.x + bounds.width <= maxX &&
+                    bounds.y + bounds.height <= maxY;
+                if (inside) {
+                    this.textManager.selectedTextIds.add(text.id);
+                }
+            }
+        }
+
+        // Probes count when their tip (the point that touches the circuit) is inside
+        if (this.probeManager) {
+            this.probeManager.selectedProbeIds = new Set();
+            for (const probe of this.probeManager.probes) {
+                if (probe.x >= minX && probe.x <= maxX && probe.y >= minY && probe.y <= maxY) {
+                    this.probeManager.selectedProbeIds.add(probe.id);
+                }
             }
         }
 

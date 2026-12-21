@@ -74,11 +74,20 @@ class CircuitEditorApp {
         this.probeManager = new ProbeManager(this.viewport, this.wireGraph, this.componentManager);
         this.netlistGenerator.setProbeManager(this.probeManager);
         this.textManager = new TextManager(this.viewport, {
-            isTextDragEnabled: () => this._currentTool !== 'text'
+            isTextDragEnabled: () => this._currentTool !== 'text',
+            isInGroupSelection: (textId) => this.selectionManager.isInGroupSelection('text', textId)
         });
         this.textEditor = new TextEditor(this.viewport, this.textManager);
+        // Marquee selection, group moves and deletes include text labels and probes
+        this.selectionManager.attachAnnotations(this.textManager, this.probeManager);
         this.undoManager = new UndoManager();
         this._pendingEditState = null;
+        // A click on a text selects just that text
+        this.textManager.onTextSelect = () => this.selectionManager.clearSelection();
+        this.textManager.onTextDragStart = () => this._beginEdit();
+        this.textManager.onTextDragEnd = () => this._endEdit('Move text');
+        this.textEditor.onEditStart = () => this._beginEdit();
+        this.textEditor.onEditEnd = () => this._endEdit('Edit text');
         // Each wire stroke or drag is recorded as one undo step from start to finish
         this.wireEditor.onEditStart = () => this._beginEdit();
         this.wireEditor.onEditEnd = () => this._endEdit('Edit wires');
@@ -121,8 +130,12 @@ class CircuitEditorApp {
             canvas: this.canvas,
             componentManager: this.componentManager,
             probeManager: this.probeManager,
+            textManager: this.textManager,
             subcircuitManager: this.subcircuitManager,
-            onSave: () => this._saveToLocalStorage()
+            onSave: () => this._saveToLocalStorage(),
+            onEditStart: () => this._beginEdit(),
+            onEditEnd: (description) => this._endEdit(description),
+            canEditTextOnDoubleClick: () => this._currentTool !== 'text'
         });
 
         const plotsContainer = document.getElementById('results-plots');
@@ -318,12 +331,36 @@ class CircuitEditorApp {
                 this.viewport.render();
             });
         });
+
+        // Font size for new text
+        const textSizeInput = document.getElementById('text-size-tool-input');
+        if (textSizeInput) {
+            textSizeInput.value = String(this.textManager.fontSize);
+            textSizeInput.addEventListener('change', () => {
+                const min = Number(textSizeInput.min) || 1;
+                const max = Number(textSizeInput.max) || 200;
+                const size = Math.round(Number(textSizeInput.value));
+                if (Number.isFinite(size) && size > 0) {
+                    this.textManager.fontSize = Math.min(Math.max(size, min), max);
+                }
+                textSizeInput.value = String(this.textManager.fontSize);
+                this.viewport.render();
+            });
+            // Enter applies the size and hands the keyboard back to the canvas
+            textSizeInput.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') textSizeInput.blur();
+            });
+        }
     }
     
     _updateProbeTypeSelector(tool) {
         const probeTypeSelector = document.getElementById('probe-type-selector');
         if (probeTypeSelector) {
             probeTypeSelector.style.display = tool === 'probe' ? 'inline-flex' : 'none';
+        }
+        const textSizeSelector = document.getElementById('text-size-selector');
+        if (textSizeSelector) {
+            textSizeSelector.style.display = tool === 'text' ? 'inline-flex' : 'none';
         }
     }
 
@@ -400,55 +437,12 @@ class CircuitEditorApp {
     // ==================== Deletion ====================
 
     _deleteSelected() {
-        let deleted = false;
-        
-        if (this.probeManager.selectedProbeId) {
-            const probe = this.probeManager.probes.find(p => p.id === this.probeManager.selectedProbeId);
-            if (probe) {
-                this.undoManager.recordAction(UNDO_TYPES.DELETE_PROBE, {
-                    probe: { ...probe }
-                });
-                this.probeManager.removeProbe(probe.id);
-                deleted = true;
-            }
-        }
-        
-        if (this.textManager.selectedTextIds.size > 0) {
-            for (const textId of this.textManager.selectedTextIds) {
-                const text = this.textManager.getText(textId);
-                if (text) {
-                    this.undoManager.recordAction(UNDO_TYPES.FULL_STATE, {
-                        stateBefore: this._serialize(),
-                        description: 'Delete text'
-                    });
-                    this.textManager.removeText(textId);
-                    const lastAction = this.undoManager.undoStack[this.undoManager.undoStack.length - 1];
-                    if (lastAction) {
-                        lastAction.data.stateAfter = this._serialize();
-                    }
-                    deleted = true;
-                }
-            }
-        }
-        
-        const sel = this.selectionManager;
-        if (sel.selectedComponentIds.size > 0 || sel.selectedSegmentIds.size > 0) {
-            this.undoManager.recordAction(UNDO_TYPES.FULL_STATE, {
-                stateBefore: this._serialize(),
-                description: 'Delete selection'
-            });
-            sel.deleteSelected();
-            const lastAction = this.undoManager.undoStack[this.undoManager.undoStack.length - 1];
-            if (lastAction) {
-                lastAction.data.stateAfter = this._serialize();
-            }
-            deleted = true;
-        }
-        
-        if (deleted) {
-            this._saveToLocalStorage();
-            this.viewport.render();
-        }
+        // Components, wires, text labels and probes go in one undo step
+        if (!this.selectionManager.hasSelection()) return;
+        this._beginEdit();
+        this.selectionManager.deleteSelected();
+        this._endEdit('Delete selection');
+        this.viewport.render();
     }
     
     _deleteItemAt(worldX, worldY) {
@@ -586,8 +580,14 @@ class CircuitEditorApp {
 
         const originalOnMouseDown = this.viewport.onMouseDown;
         this.viewport.onMouseDown = (worldX, worldY, event) => {
-            if (this._currentTool !== 'probe' && !this.wireEditor.isActive) {
-                if (this.probeManager.onMouseDown(worldX, worldY, event)) {
+            if (this._currentTool !== 'probe' && !this.wireEditor.isActive && event.button === 0) {
+                const snapped = this.viewport.snapToGrid(worldX, worldY);
+                const hit = this.probeManager.getProbeAt(snapped.x, snapped.y);
+                // A probe in a multi-item selection moves with the rest (SelectionManager)
+                if (hit && !this.selectionManager.isInGroupSelection('probe', hit.id)) {
+                    this.selectionManager.clearSelection();
+                    this._beginEdit();
+                    this.probeManager.onMouseDown(worldX, worldY, event);
                     event.__probeHandled = true;
                     return;
                 }
@@ -599,6 +599,7 @@ class CircuitEditorApp {
         this.viewport.onMouseUp = (worldX, worldY, event) => {
             if (this.probeManager.onMouseUp(worldX, worldY, event)) {
                 event.__probeHandled = true;
+                this._endEdit('Move probe');
             }
             originalOnMouseUp?.(worldX, worldY, event);
         };
@@ -967,8 +968,9 @@ class CircuitEditorApp {
     }
 
     _undo() {
-        // Commit a wire still being drawn so undo removes it rather than an older step
+        // Commit a wire or text still being edited so undo removes it rather than an older step
         this.wireEditor.finishDrawing();
+        this.textEditor.finishEditing();
         const success = this.undoManager.undo((action) => {
             try {
                 switch (action.type) {
@@ -1035,6 +1037,7 @@ class CircuitEditorApp {
     
     _redo() {
         this.wireEditor.finishDrawing();
+        this.textEditor.finishEditing();
         const success = this.undoManager.redo((action) => {
             try {
                 switch (action.type) {

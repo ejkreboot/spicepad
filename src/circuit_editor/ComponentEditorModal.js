@@ -2,8 +2,8 @@
  * ComponentEditorModal - Handles the component editor modal and probe editor modal.
  *
  * Manages double-click-to-edit flow for components (label, value, model,
- * custom SPICE, subcircuit args/body), net flags (net name) and probes
- * (label, type, color).
+ * custom SPICE, subcircuit args/body), net flags (net name), probes
+ * (label, type, color) and text labels (content, font size).
  */
 
 import { resolveSubcircuitOverride } from './SubcircuitManager.js';
@@ -12,12 +12,19 @@ import { resolveSubcircuitOverride } from './SubcircuitManager.js';
 const NET_NAME_PATTERN = /^[A-Za-z0-9_]+$/;
 
 export class ComponentEditorModal {
-    constructor({ canvas, componentManager, probeManager, subcircuitManager, onSave }) {
+    constructor({ canvas, componentManager, probeManager, textManager, subcircuitManager, onSave, onEditStart, onEditEnd, canEditTextOnDoubleClick }) {
         this.canvas = canvas;
         this.componentManager = componentManager;
         this.probeManager = probeManager;
+        this.textManager = textManager;
         this.subcircuitManager = subcircuitManager;
         this.onSave = onSave;
+        // Bracket a change for undo: onEditStart before it, onEditEnd(description) after
+        this.onEditStart = onEditStart;
+        this.onEditEnd = onEditEnd;
+        this._editingText = null;
+        // The text tool edits text in place on click, so it opts out of the dialog
+        this.canEditTextOnDoubleClick = canEditTextOnDoubleClick || (() => true);
 
         this._modalOpen = false;
         this._editingComponent = null;
@@ -72,6 +79,26 @@ export class ComponentEditorModal {
         probeCancelBtn?.addEventListener('click', () => this.closeProbeModal());
         probeSaveBtn?.addEventListener('click', () => this.saveProbeModal());
 
+        const textOverlay = document.getElementById('text-modal');
+        if (textOverlay) {
+            textOverlay.addEventListener('click', (event) => {
+                if (event.target === textOverlay) {
+                    this.closeTextModal();
+                }
+            });
+        }
+        document.querySelector('#text-modal .modal-close')?.addEventListener('click', () => this.closeTextModal());
+        document.getElementById('text-modal-cancel')?.addEventListener('click', () => this.closeTextModal());
+        document.getElementById('text-modal-save')?.addEventListener('click', () => this.saveTextModal());
+        for (const id of ['text-content-input', 'text-size-input']) {
+            document.getElementById(id)?.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    this.saveTextModal();
+                }
+            });
+        }
+
         this.canvas.addEventListener('dblclick', (event) => {
             if (this._modalOpen) return;
             const rect = this.canvas.getBoundingClientRect();
@@ -84,6 +111,13 @@ export class ComponentEditorModal {
             if (probe) {
                 event.preventDefault();
                 this.openProbeModal(probe);
+                return;
+            }
+
+            const text = this.canEditTextOnDoubleClick() ? this.textManager?.getTextAt(world.x, world.y) : null;
+            if (text) {
+                event.preventDefault();
+                this.openTextModal(text);
                 return;
             }
 
@@ -162,6 +196,67 @@ export class ComponentEditorModal {
         this.probeManager.updateProbeColor(this._editingProbe.id, newColor);
         this.onSave?.();
         this.closeProbeModal();
+    }
+
+    openTextModal(text) {
+        const modal = document.getElementById('text-modal');
+        const contentInput = document.getElementById('text-content-input');
+        const sizeInput = document.getElementById('text-size-input');
+        if (!modal || !contentInput || !sizeInput) return;
+
+        this._editingText = text;
+        contentInput.value = text.content;
+        sizeInput.value = String(text.fontSize);
+
+        modal.classList.add('is-open');
+        modal.setAttribute('aria-hidden', 'false');
+        this._modalOpen = true;
+
+        setTimeout(() => {
+            contentInput.focus();
+            contentInput.select();
+        }, 100);
+    }
+
+    closeTextModal() {
+        const modal = document.getElementById('text-modal');
+        if (modal) {
+            modal.classList.remove('is-open');
+            modal.setAttribute('aria-hidden', 'true');
+        }
+        this._modalOpen = false;
+        this._editingText = null;
+    }
+
+    saveTextModal() {
+        const contentInput = document.getElementById('text-content-input');
+        const sizeInput = document.getElementById('text-size-input');
+        const text = this._editingText;
+        if (!contentInput || !sizeInput || !text || !this.textManager?.getText(text.id)) {
+            this.closeTextModal();
+            return;
+        }
+
+        const content = contentInput.value;
+        if (content.trim() === '') {
+            alert('Text cannot be empty. Delete the text instead.');
+            return;
+        }
+
+        const fontSize = Number(sizeInput.value);
+        const min = Number(sizeInput.min) || 1;
+        const max = Number(sizeInput.max) || 200;
+        if (!Number.isFinite(fontSize) || fontSize < min || fontSize > max) {
+            alert(`Font size must be between ${min} and ${max}.`);
+            return;
+        }
+
+        this.onEditStart?.();
+        this.textManager.updateTextContent(text.id, content);
+        this.textManager.updateTextFontSize(text.id, fontSize);
+        this.onEditEnd?.('Edit text');
+        this.onSave?.();
+        this.closeTextModal();
     }
 
     _normalizeDefinitionModels(definition) {

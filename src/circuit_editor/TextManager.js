@@ -13,6 +13,13 @@ export class TextManager {
     constructor(viewport, options = {}) {
         this.viewport = viewport;
         this.isTextDragEnabled = options.isTextDragEnabled || (() => true);
+        // A press on a text that is part of a multi-item selection moves the whole selection
+        this.isInGroupSelection = options.isInGroupSelection || (() => false);
+
+        // Callbacks
+        this.onTextSelect = null; // (text) => void - a click is about to select this text alone
+        this.onTextDragStart = null; // (text) => void
+        this.onTextDragEnd = null; // (text) => void
         
         this.texts = []; // Array of text objects
         this.selectedTextIds = new Set();
@@ -26,7 +33,7 @@ export class TextManager {
         
         // Appearance
         this.textColor = '#000000';
-        this.fontSize = 14; // Default font size
+        this.fontSize = 14; // Font size for new text
         this.fontFamily = 'monospace';
         this.hitPadding = 4;
         this.selectedColor = '#2563eb';
@@ -94,6 +101,29 @@ export class TextManager {
             text.content = content;
             this.viewport.render();
         }
+    }
+    
+    /**
+     * Update text font size
+     * @param {string} textId
+     * @param {number} fontSize
+     */
+    updateTextFontSize(textId, fontSize) {
+        const text = this.getText(textId);
+        const size = Number(fontSize);
+        if (text && Number.isFinite(size) && size > 0) {
+            text.fontSize = size;
+            this.viewport.render();
+        }
+    }
+
+    /**
+     * Bounds of a text in world coordinates
+     * @param {Object} text
+     * @returns {{x: number, y: number, width: number, height: number} | null}
+     */
+    getTextBounds(text) {
+        return this._getTextBounds(text);
     }
     
     /**
@@ -188,6 +218,7 @@ export class TextManager {
         const hitText = this.getTextAt(worldX, worldY);
         
         if (hitText) {
+            if (this.isInGroupSelection(hitText.id)) return false;
             // Prepare for drag
             this.dragText = hitText;
             this.dragStartWorld = { x: worldX, y: worldY };
@@ -212,7 +243,10 @@ export class TextManager {
             // Check if we've moved enough to start dragging
             const dist = Math.sqrt(dx * dx + dy * dy);
             if (dist > 2 / this.viewport.zoom || this.isDragging) {
-                this.isDragging = true;
+                if (!this.isDragging) {
+                    this.isDragging = true;
+                    this.onTextDragStart?.(this.dragText);
+                }
                 this.dragText.x = this.dragStartPos.x + dx;
                 this.dragText.y = this.dragStartPos.y + dy;
                 this.viewport.render();
@@ -234,8 +268,11 @@ export class TextManager {
         if (this.dragText) {
             if (!this.isDragging) {
                 // Was a click, not a drag - select the text
+                this.onTextSelect?.(this.dragText);
                 this.selectedTextIds.clear();
                 this.selectedTextIds.add(this.dragText.id);
+            } else {
+                this.onTextDragEnd?.(this.dragText);
             }
             
             this.isDragging = false;

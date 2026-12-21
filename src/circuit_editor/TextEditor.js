@@ -8,7 +8,7 @@
  * - Click to place new text and start typing
  * - Type to add text content
  * - Enter to finish editing
- * - Escape to cancel current edit
+ * - Escape to cancel current edit (a new text is dropped, an existing one restored)
  * - Click on existing text to edit it
  */
 
@@ -25,6 +25,7 @@ export class TextEditor {
         this.isEditing = false; // Currently editing text
         this.editingTextId = null; // ID of text being edited
         this.editBuffer = ''; // Current text being typed
+        this.originalContent = null; // Content of an existing text before editing, for Escape
         this.cursorPosition = null; // { x, y } world coordinates
         this.cursorVisible = true;
         this.cursorBlinkInterval = null;
@@ -36,6 +37,8 @@ export class TextEditor {
         // Callbacks
         this.onStatusChange = null;
         this.onTextCreated = null; // Callback when text is created
+        this.onEditStart = null; // () => void - before a text is created or changed
+        this.onEditEnd = null; // () => void - after editing finishes or is cancelled
         
         // Set up rendering callback
         const originalOnRender = this.viewport.onRender;
@@ -62,6 +65,11 @@ export class TextEditor {
         this.viewport.render();
     }
     
+    /** Commit any text being typed */
+    finishEditing() {
+        this._finishEditing();
+    }
+
     /**
      * Handle keydown events for text editing
      * @param {KeyboardEvent} event
@@ -176,6 +184,7 @@ export class TextEditor {
     _startEditingNew(x, y) {
         // Generate unique ID
         const id = `text_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        this.onEditStart?.();
         
         // Create text object
         this.textManager.addText({
@@ -188,15 +197,18 @@ export class TextEditor {
         this.isEditing = true;
         this.editingTextId = id;
         this.editBuffer = '';
+        this.originalContent = null;
         this._setStatus('Type text (Enter to finish, Escape to cancel)');
         this._startCursorBlink();
         this.viewport.render();
     }
     
     _startEditingExisting(text) {
+        this.onEditStart?.();
         this.isEditing = true;
         this.editingTextId = text.id;
         this.editBuffer = text.content;
+        this.originalContent = text.content;
         this._setStatus('Edit text (Enter to finish, Escape to cancel)');
         this._startCursorBlink();
         this.viewport.render();
@@ -218,28 +230,34 @@ export class TextEditor {
             this.onTextCreated?.(this.editingTextId);
         }
         
-        this._stopCursorBlink();
-        this.isEditing = false;
-        this.editingTextId = null;
-        this.editBuffer = '';
-        this._setStatus(this.isActive ? 'Click to place text' : '');
-        this.viewport.render();
+        this._endEditingSession();
     }
     
     _cancelEditing() {
         if (!this.isEditing) return;
         
-        // Remove the text being edited
         if (this.editingTextId) {
-            this.textManager.removeText(this.editingTextId);
+            if (this.originalContent !== null) {
+                // Existing text: put back what it said
+                this.textManager.updateTextContent(this.editingTextId, this.originalContent);
+            } else {
+                // New text: drop it
+                this.textManager.removeText(this.editingTextId);
+            }
         }
         
+        this._endEditingSession();
+    }
+
+    _endEditingSession() {
         this._stopCursorBlink();
         this.isEditing = false;
         this.editingTextId = null;
         this.editBuffer = '';
+        this.originalContent = null;
         this._setStatus(this.isActive ? 'Click to place text' : '');
         this.viewport.render();
+        this.onEditEnd?.();
     }
     
     // ==================== Cursor Blink ====================

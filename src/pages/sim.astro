@@ -53,6 +53,11 @@ import AppLayout from '../layouts/AppLayout.astro';
                 I
               </button>
             </div>
+            <!-- Font size for new text (shown when text tool is active) -->
+            <label class="probe-type-selector text-size-selector" id="text-size-selector" style="display: none;" title="Font size for new text">
+              <span class="material-symbols-outlined">format_size</span>
+              <input type="number" id="text-size-tool-input" min="6" max="96" step="1" value="14" aria-label="Font size for new text" />
+            </label>
             <button class="btn btn-secondary tool-btn" data-tool="delete" title="Delete Tool (D)">
               <span class="material-symbols-outlined">close</span>
             </button>
@@ -339,6 +344,29 @@ import AppLayout from '../layouts/AppLayout.astro';
       <div class="modal-footer">
         <button class="btn btn-secondary" id="probe-modal-cancel" type="button">Cancel</button>
         <button class="btn btn-primary" id="probe-modal-save" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="text-modal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="text-modal-title">
+      <div class="modal-header">
+        <h3 id="text-modal-title">Edit Text</h3>
+        <button class="btn btn-secondary modal-close" type="button" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-field">
+          <label for="text-content-input">Text</label>
+          <input type="text" id="text-content-input" />
+        </div>
+        <div class="modal-field">
+          <label for="text-size-input">Font Size</label>
+          <input type="number" id="text-size-input" min="6" max="96" step="1" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="text-modal-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary" id="text-modal-save" type="button">Save</button>
       </div>
     </div>
   </div>

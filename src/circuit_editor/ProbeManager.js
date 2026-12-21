@@ -59,10 +59,19 @@ export class ProbeManager {
         this.dragStartWorld = null;
         this.dragStartPos = null;
         
-        // Selected probe for editing
-        this.selectedProbeId = null;
+        // Selected probes: one from a click, or several from a marquee selection
+        this.selectedProbeIds = new Set();
         
         this._setupRendering();
+    }
+
+    /** The selected probe when exactly one is selected, else null */
+    get selectedProbeId() {
+        return this.selectedProbeIds.size === 1 ? this.selectedProbeIds.values().next().value : null;
+    }
+
+    set selectedProbeId(probeId) {
+        this.selectedProbeIds = probeId ? new Set([probeId]) : new Set();
     }
     
     // ==================== Public API ====================
@@ -118,9 +127,7 @@ export class ProbeManager {
         const index = this.probes.findIndex(p => p.id === probeId);
         if (index !== -1) {
             this.probes.splice(index, 1);
-            if (this.selectedProbeId === probeId) {
-                this.selectedProbeId = null;
-            }
+            this.selectedProbeIds.delete(probeId);
             this.viewport.render();
         }
     }
@@ -238,7 +245,7 @@ export class ProbeManager {
     clear() {
         this.probes = [];
         this._probeCounter = 1;
-        this.selectedProbeId = null;
+        this.selectedProbeIds.clear();
         this.viewport.render();
     }
     
@@ -589,7 +596,7 @@ export class ProbeManager {
     
     _renderProbes(ctx, viewport) {
         for (const probe of this.probes) {
-            const isSelected = probe.id === this.selectedProbeId;
+            const isSelected = this.selectedProbeIds.has(probe.id);
             this._renderProbe(ctx, viewport, probe, isSelected);
         }
     }

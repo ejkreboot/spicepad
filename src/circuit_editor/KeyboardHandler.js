@@ -23,6 +23,7 @@ export class KeyboardHandler {
         if (app._isModalOpen()) {
             if (event.key === 'Escape') {
                 app.componentEditorModal.closeComponentModal();
+                app.componentEditorModal.closeTextModal();
                 app.subcircuitManager.cancelSubcircuitModal();
             }
             return;
