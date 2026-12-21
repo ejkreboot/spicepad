@@ -293,7 +293,7 @@ export class SelectionManager {
             }
         }
 
-        const { movedNodeIds, nodeStartPositions } = this._collectMovableNodes();
+        const { movedNodeIds, movedPinNodeIds, nodeStartPositions } = this._collectMovableNodes();
 
         const textPositions = new Map();
         for (const text of this.textManager?.texts ?? []) {
@@ -313,6 +313,7 @@ export class SelectionManager {
             wireState,
             componentPositions,
             movedNodeIds,
+            movedPinNodeIds,
             nodeStartPositions,
             textPositions,
             probePositions
@@ -326,9 +327,12 @@ export class SelectionManager {
         const dx = currentWorld.x - this.groupDrag.startWorld.x;
         const dy = currentWorld.y - this.groupDrag.startWorld.y;
 
+        // Move every selected part and wire first, then reroute only the wires that lead
+        // out of the selection. Rerouting part by part would compare moved pins with
+        // neighbors still waiting to move, and bend wires that should just come along.
         this._applyComponentDelta(dx, dy);
         this._applyWireDelta(dx, dy);
-        if (!this.groupDrag.rigid) this._fixDiagonalSegments(this.groupDrag.movedNodeIds);
+        if (!this.groupDrag.rigid) this._rerouteBoundaryWires();
         this._applyAnnotationDelta(dx, dy);
     }
 
@@ -364,24 +368,13 @@ export class SelectionManager {
 
     _applyComponentDelta(dx, dy) {
         if (!this.groupDrag) return;
+        // The delta is whole grid steps; snapping each part instead would shift
+        // off-grid parts relative to their wires
         for (const [componentId, startPos] of this.groupDrag.componentPositions.entries()) {
             const component = this.componentManager.components.find(c => c.id === componentId);
             if (!component) continue;
-            const snapped = this.viewport.snapToGrid(startPos.x + dx, startPos.y + dy);
-            component.x = snapped.x;
-            component.y = snapped.y;
-            if (this.groupDrag.rigid) {
-                // Move the pin nodes along without rerouting the wires on them
-                const pinMap = this.componentManager.pinNodeIdsByComponent.get(component.id);
-                for (const pin of component.pins) {
-                    const nodeId = pinMap?.get(pin.id);
-                    if (!nodeId) continue;
-                    const pos = component.getPinWorldPosition(pin);
-                    this.wireGraph.updateNode(nodeId, pos.x, pos.y);
-                }
-            } else {
-                this.componentManager.syncComponentPins(component);
-            }
+            component.x = startPos.x + dx;
+            component.y = startPos.y + dy;
         }
     }
 
@@ -389,46 +382,41 @@ export class SelectionManager {
         if (!this.groupDrag) return;
         for (const nodeId of this.groupDrag.movedNodeIds) {
             const start = this.groupDrag.nodeStartPositions.get(nodeId);
-            const node = this.wireGraph.getNode(nodeId);
-            if (!start || !node) continue;
-            const snapped = this.viewport.snapToGrid(start.x + dx, start.y + dy);
-            this.wireGraph.updateNode(nodeId, snapped.x, snapped.y);
+            if (!start) continue;
+            this.wireGraph.updateNode(nodeId, start.x + dx, start.y + dy);
         }
     }
 
-    _fixDiagonalSegments(movedNodeIds) {
-        const segments = this.wireGraph.getAllSegments();
-        for (const segment of segments) {
+    /**
+     * Keep wires orthogonal where one end moved with the selection and the other
+     * stayed put. Wires wholly inside or outside the selection are left alone.
+     */
+    _rerouteBoundaryWires() {
+        const { movedNodeIds, movedPinNodeIds } = this.groupDrag;
+
+        // Wires on a moved pin slide their fixed bend or junction, as when dragging one part
+        for (const nodeId of movedPinNodeIds) {
+            this.componentManager.reroutePinConnections(nodeId, movedNodeIds);
+        }
+
+        for (const segment of this.wireGraph.getAllSegments()) {
+            const node1Moved = movedNodeIds.has(segment.nodeId1);
+            if (node1Moved === movedNodeIds.has(segment.nodeId2)) continue;
+
             const node1 = this.wireGraph.getNode(segment.nodeId1);
             const node2 = this.wireGraph.getNode(segment.nodeId2);
             if (!node1 || !node2) continue;
+            if (Math.abs(node1.x - node2.x) < 0.001 || Math.abs(node1.y - node2.y) < 0.001) continue;
 
-            const dx = Math.abs(node1.x - node2.x);
-            const dy = Math.abs(node1.y - node2.y);
-            if (dx < 0.001 || dy < 0.001) continue;
-
-            this.wireGraph.removeSegment(segment.nodeId1, segment.nodeId2);
-
-            const node1Moved = movedNodeIds.has(node1.id);
-            const node2Moved = movedNodeIds.has(node2.id);
-            let bendX = node2.x;
-            let bendY = node1.y;
-
-            if (node1Moved && !node2Moved) {
-                bendX = node1.x;
-                bendY = node2.y;
-            } else if (node2Moved && !node1Moved) {
-                bendX = node2.x;
-                bendY = node1.y;
-            }
-
-            const bendNodeId = this.wireGraph.addNode(bendX, bendY);
+            const [moved, fixed] = node1Moved ? [node1, node2] : [node2, node1];
+            const bendNodeId = this.wireGraph.addNode(moved.x, fixed.y);
             const bendNode = this.wireGraph.getNode(bendNodeId);
             if (bendNode) {
                 bendNode.isBend = true;
             }
-            this.wireGraph.addSegment(segment.nodeId1, bendNodeId);
-            this.wireGraph.addSegment(bendNodeId, segment.nodeId2);
+            this.wireGraph.removeSegment(segment.nodeId1, segment.nodeId2);
+            this.wireGraph.addSegment(moved.id, bendNodeId);
+            this.wireGraph.addSegment(bendNodeId, fixed.id);
         }
     }
 
@@ -498,31 +486,34 @@ export class SelectionManager {
         this._applySelectionToManagers();
     }
 
+    /**
+     * Wire nodes that move with the selection: the pins of selected parts, and the
+     * ends of selected wires unless they sit on a part that stays put
+     */
     _collectMovableNodes() {
-        const movedNodeIds = new Set();
-        const nodeStartPositions = new Map();
+        const movedPinNodeIds = new Set();
+        const anchoredPinNodeIds = new Set();
+        for (const [componentId, pinMap] of this.componentManager.pinNodeIdsByComponent) {
+            const target = this.selectedComponentIds.has(componentId) ? movedPinNodeIds : anchoredPinNodeIds;
+            for (const nodeId of pinMap.values()) target.add(nodeId);
+        }
 
+        const movedNodeIds = new Set(movedPinNodeIds);
         for (const segmentId of this.selectedSegmentIds) {
             const segment = this.wireGraph.getSegment(segmentId);
             if (!segment) continue;
-            const nodeIds = [segment.nodeId1, segment.nodeId2];
-            for (const nodeId of nodeIds) {
-                const node = this.wireGraph.getNode(nodeId);
-                if (!node) continue;
-                if (node.isComponentPin) {
-                    if (node.componentId && this.selectedComponentIds.has(node.componentId)) {
-                        continue; // Component movement will update this pin.
-                    }
-                    continue; // Anchor pin when component is not selected.
-                }
-                movedNodeIds.add(nodeId);
-                if (!nodeStartPositions.has(nodeId)) {
-                    nodeStartPositions.set(nodeId, { x: node.x, y: node.y });
-                }
+            for (const nodeId of [segment.nodeId1, segment.nodeId2]) {
+                if (!anchoredPinNodeIds.has(nodeId)) movedNodeIds.add(nodeId);
             }
         }
 
-        return { movedNodeIds, nodeStartPositions };
+        const nodeStartPositions = new Map();
+        for (const nodeId of movedNodeIds) {
+            const node = this.wireGraph.getNode(nodeId);
+            if (node) nodeStartPositions.set(nodeId, { x: node.x, y: node.y });
+        }
+
+        return { movedNodeIds, movedPinNodeIds, nodeStartPositions };
     }
 
     _captureWireState() {

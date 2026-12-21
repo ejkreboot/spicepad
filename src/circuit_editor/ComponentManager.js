@@ -858,12 +858,19 @@ export class ComponentManager {
 		}
 	}
     
-	_reroutePinConnections(pinNodeId) {
+	/**
+	 * Keep the wires on a moved pin orthogonal by sliding or adding bends
+	 * @param {number} pinNodeId
+	 * @param {Set<number>} [movedNodeIds] - Nodes that moved along with the pin; the wires
+	 *   to them already have the right shape and are left alone
+	 */
+	_reroutePinConnections(pinNodeId, movedNodeIds = null) {
 		const pinNode = this.wireGraph.getNode(pinNodeId);
 		if (!pinNode) return;
         
 		const connectedIds = this.wireGraph.getConnectedNodes(pinNodeId);
 		for (const connectedId of connectedIds) {
+			if (movedNodeIds?.has(connectedId)) continue;
 			const connectedNode = this.wireGraph.getNode(connectedId);
 			if (!connectedNode) continue;
             
@@ -1043,8 +1050,9 @@ export class ComponentManager {
 		this.viewport.render();
 	}
 
-	syncComponentPins(component) {
-		this._syncComponentPins(component);
+	/** See _reroutePinConnections */
+	reroutePinConnections(pinNodeId, movedNodeIds) {
+		this._reroutePinConnections(pinNodeId, movedNodeIds);
 	}
 
 	// ==================== Serialization ====================
