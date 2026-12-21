@@ -31,6 +31,9 @@ export class WireEditor {
         this.wireColor = '#000000';
         this.wireHighlightColor = '#2563eb'; // Blue to match selection styling
         this.wireLockedColor = '#ef4444'; // Red for non-draggable segments
+        // Selected segments shorter than this on screen get a ring so they can be found
+        this.minVisibleSegmentScreenLength = 6;
+        this.tinySegmentMarkerScreenRadius = 10;
         this.previewColor = 'rgba(0, 0, 0, 0.5)';
         this.nodeColor = '#000000';
         this.junctionColor = '#000000';
@@ -810,6 +813,14 @@ export class WireEditor {
             }
         }
         
+        // Ring selected wires too short to see (e.g. a sub-pixel stub on a pin),
+        // so a selection made by "Find stray wires" always shows up
+        for (const segment of segments) {
+            if (this.selectedSegmentIds?.has(segment.id)) {
+                this._renderTinySegmentMarker(ctx, viewport, segment);
+            }
+        }
+
         // Draw preview path while drawing
         if (this.mode === 'drawing' && this.previewPath) {
             this._renderPreviewPath(ctx, viewport);
@@ -831,6 +842,17 @@ export class WireEditor {
         viewport.drawLine(node1.x, node1.y, node2.x, node2.y, color, lineWidth);
     }
     
+    _renderTinySegmentMarker(ctx, viewport, segment) {
+        const node1 = this.wireGraph.getNode(segment.nodeId1);
+        const node2 = this.wireGraph.getNode(segment.nodeId2);
+        if (!node1 || !node2) return;
+        const screenLength = Math.hypot(node2.x - node1.x, node2.y - node1.y) * viewport.zoom;
+        if (screenLength >= this.minVisibleSegmentScreenLength) return;
+        const radius = this.tinySegmentMarkerScreenRadius / viewport.zoom;
+        viewport.drawCircle((node1.x + node2.x) / 2, (node1.y + node2.y) / 2,
+            radius, null, this.wireHighlightColor, 2);
+    }
+
     _renderJunction(ctx, viewport, node, isHovered) {
         const fillColor = isHovered ? this.wireHighlightColor : this.junctionColor;
         const radius = Math.max(this.junctionRadius, this.minJunctionScreenRadius / viewport.zoom);

@@ -22,6 +22,14 @@ export class WireGraph {
         // that are pins of placed components. Without it, every node flagged
         // isComponentPin is trusted.
         this.getLivePinIds = null;
+
+        // Optional hook, set by the editor: returns node IDs that probes sit on,
+        // so cleanup never removes wire carrying a probe
+        this.getProbeNodeIds = null;
+
+        // Optional callback: (pieceCount) after cleanup removed stray wire too short
+        // to see, so the editor can tell the user
+        this.onTinyStrayWiresRemoved = null;
     }
     
     // ==================== Node Operations ====================
@@ -603,6 +611,47 @@ export class WireGraph {
     }
 
     /**
+     * Remove stray wire too short to see or click: floating pieces and dead ends
+     * whose total length is under maxLength (e.g. a sub-pixel stub left on a pin
+     * by an off-grid edit). Stray wire never changes connectivity, so this is safe.
+     * Wire carrying a keep node or a probe is left alone.
+     * @param {{ keep?: Iterable<number>, maxLength?: number }} [options]
+     * @returns {number} how many stray pieces were removed
+     */
+    removeTinyStrayWires({ keep = [], maxLength = 1 } = {}) {
+        const keepIds = new Set(keep);
+        for (const id of this.getProbeNodeIds?.() ?? []) {
+            if (id !== null && id !== undefined) keepIds.add(id);
+        }
+
+        const { floating, deadEnds } = this.findStrayWires({ keep: keepIds });
+        const groups = [
+            // findStrayWires doesn't spare floating pieces with kept nodes; skip them here
+            ...floating.filter(group => !group.nodeIds.some(id => keepIds.has(id))),
+            ...deadEnds
+        ];
+
+        let removedPieces = 0;
+        for (const group of groups) {
+            let length = 0;
+            for (const segmentId of group.segmentIds) {
+                const segment = this.segments.get(segmentId);
+                const a = segment && this.nodes.get(segment.nodeId1);
+                const b = segment && this.nodes.get(segment.nodeId2);
+                if (a && b) length += Math.hypot(b.x - a.x, b.y - a.y);
+            }
+            if (length >= maxLength) continue;
+            let removedAny = false;
+            for (const segmentId of group.segmentIds) {
+                if (this.segments.delete(segmentId)) removedAny = true;
+            }
+            if (removedAny) removedPieces++;
+        }
+        if (removedPieces) this.onTinyStrayWiresRemoved?.(removedPieces);
+        return removedPieces;
+    }
+
+    /**
      * Run all cleanup operations
      * @param {{ keep?: Iterable<number> }} [options] - keep: node IDs never pruned as orphans
      */
@@ -611,6 +660,8 @@ export class WireGraph {
         this.mergeCoincidentNodes();
         this.removeZeroLengthSegments();
         this.joinWireEndsToSegments();
+        // Before collinear merging, so the bends a stub hung from can straighten
+        this.removeTinyStrayWires({ keep });
         this.mergeAllCollinearSegments();
         this.removeOrphanNodes(keep);
     }

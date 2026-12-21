@@ -6,7 +6,7 @@
  * change the netlist, but they clutter the schematic and end up in exports.
  *
  * - showStrayWires(): selects them and zooms to them, so Delete removes them
- * - confirmBefore(action): asks before an export or simulation when strays exist
+ * - confirmBefore(action): asks before an export when strays exist
  */
 
 export class StrayWireChecker {
@@ -67,7 +67,7 @@ export class StrayWireChecker {
 
     /**
      * Ask before an action when stray wires exist.
-     * @param {string} action - e.g. 'Export' or 'Run simulation'
+     * @param {string} action - e.g. 'Export'
      * @returns {Promise<boolean>} true to go ahead with the action
      */
     async confirmBefore(action) {
@@ -122,7 +122,7 @@ export class StrayWireChecker {
         const closeBtn = modal.querySelector('.modal-close');
         if (message) {
             message.textContent = `This circuit has ${this.describe(result)}: wire that doesn't connect any parts. ` +
-                `They don't change the simulation, but they clutter the schematic and are included in exports.`;
+                `They don't change the netlist, but they clutter the schematic and are included in exports.`;
         }
         if (continueBtn) continueBtn.textContent = `${action} anyway`;
 

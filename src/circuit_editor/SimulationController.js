@@ -6,10 +6,8 @@
  */
 
 export class SimulationController {
-    constructor({ netlistGenerator, simulationRuntime, probeManager, resultsPlotter, onSave, confirmBeforeRun }) {
+    constructor({ netlistGenerator, simulationRuntime, probeManager, resultsPlotter, onSave }) {
         this.netlistGenerator = netlistGenerator;
-        // Optional async check before a run (e.g. stray wires); resolves false to stop
-        this.confirmBeforeRun = confirmBeforeRun;
         this.simulationRuntime = simulationRuntime;
         this.probeManager = probeManager;
         this.resultsPlotter = resultsPlotter;
@@ -255,11 +253,7 @@ export class SimulationController {
         this.spiceDebugOutputEl.scrollTop = this.spiceDebugOutputEl.scrollHeight;
     }
 
-    /**
-     * @param {{ skipChecks?: boolean }} [options] - skipChecks: run without asking
-     *   about stray wires (for scripted runs, where no one can answer)
-     */
-    async runSimulation({ skipChecks = false } = {}) {
+    async runSimulation() {
         if (!this.spiceRunBtn || !this.spiceStatusEl) return;
         if (this._isSimulationRunning) return;
 
@@ -270,9 +264,6 @@ export class SimulationController {
             alert(message);
             return;
         }
-
-        if (!skipChecks && this.confirmBeforeRun && !(await this.confirmBeforeRun())) return;
-        if (this._isSimulationRunning) return;
 
         const rawText = (document.getElementById('simulation-preview')?.value || '').trim();
         const simText = rawText || 'op';

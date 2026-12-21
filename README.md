@@ -12,7 +12,7 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 - **Undo/Redo**: Undo/redo support
 - **Copy/Paste**: Copy, cut, paste and duplicate parts, subcircuits, wires, labels and probes
 - **Auto-Save**: Automatic local storage backup of your work
-- **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them. Export and Run warn first if any exist.
+- **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them; wires too short to see are ringed. Stray wire under 1 px long is removed automatically, with a status-bar note. Export warns first if any exist.
 - **KiCad Export**: Export the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
 
 ### Simulation Capabilities
