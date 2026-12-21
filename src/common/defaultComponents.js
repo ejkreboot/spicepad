@@ -28,7 +28,7 @@ export function getDefaultComponents() {
 					"name": "C",
 					"position": {
 						"x": 30,
-						"y": -0.3333333333333333
+						"y": 0
 					},
 					"labelPosition": {
 						"x": 35,
@@ -39,7 +39,7 @@ export function getDefaultComponents() {
 					"id": "2",
 					"name": "B",
 					"position": {
-						"x": -1.1934897514720433e-15,
+						"x": 0,
 						"y": 20
 					},
 					"labelPosition": {
@@ -52,7 +52,7 @@ export function getDefaultComponents() {
 					"name": "E",
 					"position": {
 						"x": 30,
-						"y": 40.333333333333336
+						"y": 40
 					},
 					"labelPosition": {
 						"x": 36,
@@ -99,17 +99,29 @@ export function getDefaultComponents() {
 			},
 			"models": [
 				{
-					"name": "2N3904",
-					"model": ".model 2N3904 NPN(IS=1.26532e-14 BF=206.302 NF=1.5 VAF=1000\n+ IKF=0.0272221 ISE=2.30771e-14 NE=3.31052 BR=20.6302\n+ NR=2.89609 VAR=24.7131 IKR=0.272221 ISC=2.30771e-14\n+ NC=1.9876 RB=5.8376 IRB=50.3624 RBM=0.634251 RE=0.0001\n+ RC=2.65711 XTB=0.1 XTI=1 EG=1.05 CJE=4.64214e-12\n+ VJE=0.4 MJE=0.256227 TF=4.19578e-10 XTF=0.906167\n+ VTF=8.75418 ITF=0.0105823 CJC=3.76961e-12 VJC=0.4\n+ MJC=0.238109 XCJC=0.8 FC=0.512134 CJS=0 VJS=0.75\n+ MJS=0.5 TR=6.82023e-08 PTF=0 KF=0 AF=1)"
+					"name": "2N3906",
+					"model": ".model 2N3906 PNP(IS=1.41f XTI=3 EG=1.11 VAF=18.7 BF=180.7 NE=1.5\n+ ISE=0 IKF=80m XTB=1.5 BR=4.977 NC=2 ISC=0 IKR=0 RC=2.5\n+ CJC=9.728p MJC=.5776 VJC=.75 FC=.5 CJE=8.063p MJE=.3677\n+ VJE=.75 TR=33.42n TF=179.3p ITF=.4 VTF=4 XTF=6 RB=10)"
 				},
 				{
-					"name": "2N2222",
-					"model": ".model 2N2222 NPN(IS=3.295e-14 BF=255.9 NF=1.307 VAF=75\n+ IKF=0.3 ISE=3.295e-14 NE=2 BR=7.546 NR=1.007 VAR=24\n+ IKR=0.0035 ISC=2.818e-13 NC=1.24 RB=0.56 IRB=0.1\n+ RBM=0.1 RE=0.13 RC=0.87 CJE=2.441e-11 VJE=0.75\n+ MJE=0.2762 TF=4.881e-10 XTF=40 VTF=1.7 ITF=0.35\n+ CJC=9.207e-12 VJC=0.75 MJC=0.3147 XCJC=0.6193 FC=0.8\n+ CJS=0 VJS=0.75 MJS=0.5 TR=8.533e-08 XTB=1.5 KF=0 AF=1)"
+					"name": "2N2907A",
+					"model": ".model 2N2907A PNP(IS=650.6E-18 XTI=3 EG=1.11 VAF=115.7 BF=231.7\n+ NE=1.829 ISE=54.81f IKF=1.079 XTB=1.5 BR=3.563 NC=2 ISC=0\n+ IKR=0 RC=.715 CJC=14.76p MJC=.5383 VJC=.75 FC=.5 CJE=19.82p\n+ MJE=.3357 VJE=.75 TR=111.3n TF=603.7p ITF=.65 VTF=5 XTF=1.7 RB=10)"
 				}
 			],
 			"pins": [
 				{
 					"id": "1",
+					"name": "C",
+					"position": {
+						"x": 30,
+						"y": 0
+					},
+					"labelPosition": {
+						"x": 37,
+						"y": 0
+					}
+				},
+				{
+					"id": "2",
 					"name": "B",
 					"position": {
 						"x": 0,
@@ -121,20 +133,8 @@ export function getDefaultComponents() {
 					}
 				},
 				{
-					"id": "2",
-					"name": "E",
-					"position": {
-						"x": 30,
-						"y": 0
-					},
-					"labelPosition": {
-						"x": 37,
-						"y": 0
-					}
-				},
-				{
 					"id": "3",
-					"name": "C",
+					"name": "E",
 					"position": {
 						"x": 30,
 						"y": 40
@@ -199,7 +199,7 @@ export function getDefaultComponents() {
 					"id": "2",
 					"name": "2",
 					"position": {
-						"x": 39,
+						"x": 40,
 						"y": 20
 					},
 					"labelPosition": {
@@ -230,7 +230,7 @@ export function getDefaultComponents() {
 					}
 				]
 			},
-			"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" data-generated-by=\"symbol-editor\" data-comp-width=\"40\" data-comp-height=\"40\" data-offset-x=\"10\" data-offset-y=\"10\"><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 19 30 L 10 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 41 30 L 49 30\"/><path data-arc=\"true\" data-cx=\"20\" data-cy=\"16\" data-r=\"4\" data-start=\"-1.5707963267948966\" data-end=\"1.5707963267948966\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 30 22 A 4 4 0 0 1 30 30\"/><path data-arc=\"true\" data-cx=\"20\" data-cy=\"24\" data-r=\"4\" data-start=\"1.5707963267948966\" data-end=\"4.71238898038469\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 30 38 A 4 4 0 0 1 30 30\"/><circle cx=\"30\" cy=\"30\" r=\"11\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\"/></svg>",
+			"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" data-generated-by=\"symbol-editor\" data-comp-width=\"40\" data-comp-height=\"40\" data-offset-x=\"10\" data-offset-y=\"10\"><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 19 30 L 10 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 41 30 L 50 30\"/><path data-arc=\"true\" data-cx=\"20\" data-cy=\"16\" data-r=\"4\" data-start=\"-1.5707963267948966\" data-end=\"1.5707963267948966\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 30 22 A 4 4 0 0 1 30 30\"/><path data-arc=\"true\" data-cx=\"20\" data-cy=\"24\" data-r=\"4\" data-start=\"1.5707963267948966\" data-end=\"4.71238898038469\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 30 38 A 4 4 0 0 1 30 30\"/><circle cx=\"30\" cy=\"30\" r=\"11\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\"/></svg>",
 			"models": [],
 			"componentType": "primitive"
 		},
@@ -327,7 +327,7 @@ export function getDefaultComponents() {
 					"id": "2",
 					"name": "B",
 					"position": {
-						"x": 39,
+						"x": 40,
 						"y": 20
 					},
 					"labelPosition": {
@@ -358,7 +358,7 @@ export function getDefaultComponents() {
 					}
 				]
 			},
-			"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" data-generated-by=\"symbol-editor\" data-comp-width=\"40\" data-comp-height=\"40\" data-offset-x=\"10\" data-offset-y=\"10\"><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 10 30 L 25 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 25 20 L 25 40\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 36 20 L 36 40\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 37 30 L 49 30\"/></svg>",
+			"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" data-generated-by=\"symbol-editor\" data-comp-width=\"40\" data-comp-height=\"40\" data-offset-x=\"10\" data-offset-y=\"10\"><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 10 30 L 25 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 25 20 L 25 40\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 36 20 L 36 40\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 37 30 L 50 30\"/></svg>",
 			"models": [],
 			"componentType": "primitive"
 		},
@@ -443,8 +443,8 @@ export function getDefaultComponents() {
 					"id": "1",
 					"name": "1",
 					"position": {
-						"x": 0.7034482758620673,
-						"y": 19.93103448275862
+						"x": 0,
+						"y": 20
 					},
 					"labelPosition": {
 						"x": 1,
@@ -455,7 +455,7 @@ export function getDefaultComponents() {
 					"id": "2",
 					"name": "2",
 					"position": {
-						"x": 39,
+						"x": 40,
 						"y": 20
 					},
 					"labelPosition": {
@@ -486,7 +486,7 @@ export function getDefaultComponents() {
 					}
 				]
 			},
-			"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" data-generated-by=\"symbol-editor\" data-comp-width=\"40\" data-comp-height=\"40\" data-offset-x=\"10\" data-offset-y=\"10\"><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 49 30 L 42 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 19 30 L 11 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 22 30 L 28 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 25 27 L 25 33\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 37 27 L 37 33\"/><circle cx=\"30\" cy=\"30\" r=\"11\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\"/></svg>",
+			"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" data-generated-by=\"symbol-editor\" data-comp-width=\"40\" data-comp-height=\"40\" data-offset-x=\"10\" data-offset-y=\"10\"><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 50 30 L 42 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 19 30 L 10 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 22 30 L 28 30\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 25 27 L 25 33\"/><path fill=\"none\" stroke=\"#000000\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M 37 27 L 37 33\"/><circle cx=\"30\" cy=\"30\" r=\"11\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1\"/></svg>",
 			"models": [],
 			"componentType": "primitive"
 		},

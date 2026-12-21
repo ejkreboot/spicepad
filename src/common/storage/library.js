@@ -1,4 +1,5 @@
 import { delete as deleteKey, get, listKeys, openDB, set } from './indexeddb.js';
+import { migrateLibrary } from '../legacySymbolMigration.js';
 
 function isObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value);
@@ -21,6 +22,9 @@ export async function loadLibrary(options = {}) {
             library[key] = value;
         }
     });
+    // Libraries seeded by older versions hold outdated copies of some built-in symbols
+    const migrated = migrateLibrary(library);
+    await Promise.all(migrated.map((id) => set(id, library[id])));
     return library;
 }
 

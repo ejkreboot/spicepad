@@ -4,6 +4,7 @@
  */
 
 import { Component } from './Component.js';
+import { migrateLegacyCircuit } from '../common/legacySymbolMigration.js';
 
 export class CircuitPersistence {
     constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge }) {
@@ -57,6 +58,10 @@ export class CircuitPersistence {
     }
 
     deserialize(data) {
+        // Parts saved from older built-in symbols carry their old pins and models;
+        // bring them up to date (moving any wires on moved pins along)
+        data = migrateLegacyCircuit(data);
+
         this.componentManager.components = [];
         this.componentManager.pinNodeIdsByComponent.clear();
         this.wireGraph.clear();
