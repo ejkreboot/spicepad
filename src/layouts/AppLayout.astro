@@ -17,10 +17,13 @@ const { title, includesPlotly = false, navButton } = Astro.props;
 <BaseLayout title={title} includesPlotly={includesPlotly} includeMaterialIcons={true} bodyClass="app-body">
   <div class="page-header">
     <img src="/logo.webp" alt="SpicePad" class="header-logo">
-    <a class="btn btn-nav" href={navButton.href}>
-      <span class="material-symbols-outlined">{navButton.icon}</span>
-      {navButton.label}
-    </a>
+    <div class="header-actions">
+      <slot name="header-actions" />
+      <a class="btn btn-nav" href={navButton.href}>
+        <span class="material-symbols-outlined">{navButton.icon}</span>
+        {navButton.label}
+      </a>
+    </div>
   </div>
   
   <slot />

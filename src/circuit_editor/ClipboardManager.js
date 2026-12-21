@@ -419,7 +419,8 @@ export class ClipboardManager {
         document.addEventListener('paste', (event) => {
             const target = event.target;
             const isFormField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) || target?.isContentEditable;
-            if (isFormField || this.app._isModalOpen()) return;
+            // assistantBusy: Claude is editing from the chat pane (ChatPane.js)
+            if (isFormField || this.app._isModalOpen() || this.app.assistantBusy) return;
             const wasAwaiting = this._awaitingPasteEvent;
             this._awaitingPasteEvent = false;
             const payload = this._parsePayload(event.clipboardData?.getData('text/plain'));

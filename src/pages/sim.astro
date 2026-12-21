@@ -7,6 +7,11 @@ import AppLayout from '../layouts/AppLayout.astro';
   includesPlotly={true}
   navButton={{ href: '/symbols', icon: 'design_services', label: 'Symbol Editor' }}
 >
+  <button slot="header-actions" type="button" class="btn btn-nav chat-toggle-btn" id="chat-toggle-btn"
+    title="Chat with Claude (⌘. / Ctrl+.)" aria-controls="chat-pane" aria-expanded="false">
+    <span class="material-symbols-outlined">auto_awesome</span>
+    Claude
+  </button>
   <div class="app-layout">
     <!-- Left sidebar: components -->
     <aside class="sidebar">
@@ -155,6 +160,94 @@ import AppLayout from '../layouts/AppLayout.astro';
         </div>
       </div>
     </div>
+    <!-- Claude chat pane (src/circuit_editor/chat/ChatPane.js) -->
+    <aside class="chat-pane" id="chat-pane" aria-label="Claude assistant" hidden>
+      <div class="chat-resize-handle" id="chat-resize-handle" title="Drag to resize"></div>
+      <div class="chat-header">
+        <h2 class="chat-title">
+          <span class="material-symbols-outlined">auto_awesome</span>
+          Claude
+        </h2>
+        <div class="chat-header-actions">
+          <button type="button" class="btn-icon-minimal" id="chat-new-btn" title="New chat">
+            <span class="material-symbols-outlined">add_comment</span>
+          </button>
+          <button type="button" class="btn-icon-minimal" id="chat-settings-btn" title="Chat settings">
+            <span class="material-symbols-outlined">settings</span>
+          </button>
+          <button type="button" class="btn-icon-minimal" id="chat-close-btn" title="Close (⌘. / Ctrl+.)">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- First run, or changing the key -->
+      <form class="chat-onboarding" id="chat-onboarding" hidden autocomplete="off">
+        <span class="material-symbols-outlined chat-welcome-icon">key</span>
+        <h3>Connect your Anthropic API key</h3>
+        <p>Chat with Claude to build, change and simulate circuits. SpicePad calls Claude with your own API key, and usage is billed to your Anthropic account.</p>
+        <p><a id="chat-key-console-link" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Create a key in the Claude Console ↗</a></p>
+        <label class="chat-field">
+          <span>API key</span>
+          <input type="password" id="chat-key-input" placeholder="sk-ant-…" spellcheck="false" autocomplete="off" />
+        </label>
+        <label class="chat-checkbox">
+          <input type="checkbox" id="chat-key-remember" checked />
+          <span>Remember on this device</span>
+        </label>
+        <p class="chat-error-text" id="chat-key-error" role="alert" hidden></p>
+        <div class="chat-form-actions">
+          <button type="button" class="btn btn-secondary" id="chat-key-cancel" hidden>Cancel</button>
+          <button type="submit" class="btn btn-primary" id="chat-key-submit">Connect</button>
+        </div>
+        <p class="chat-fineprint">The key is stored only in this browser and sent only to Anthropic’s API (api.anthropic.com). Anyone using this browser profile can use a remembered key, so leave “Remember” off on shared computers. You can remove it any time in chat settings.</p>
+      </form>
+
+      <!-- Settings -->
+      <div class="chat-settings" id="chat-settings" hidden>
+        <label class="chat-field">
+          <span>Model</span>
+          <select id="chat-model-select"></select>
+        </label>
+        <label class="chat-field">
+          <span>Effort</span>
+          <select id="chat-effort-select"></select>
+          <small>Higher effort thinks longer: better circuits, slower and costlier replies.</small>
+        </label>
+        <div class="chat-field">
+          <span>API key</span>
+          <div class="chat-key-status" id="chat-key-status"></div>
+          <div class="chat-form-actions chat-form-actions-left">
+            <button type="button" class="btn btn-secondary btn-small" id="chat-change-key-btn">Change key</button>
+            <button type="button" class="btn btn-secondary btn-small" id="chat-forget-key-btn">Remove key</button>
+          </div>
+        </div>
+        <p class="chat-fineprint">Your circuit, chat and plots are sent to Anthropic to answer each message. Costs shown in the chat are estimates; your Claude Console shows actual usage.</p>
+        <div class="chat-form-actions">
+          <button type="button" class="btn btn-primary" id="chat-settings-done">Done</button>
+        </div>
+      </div>
+
+      <!-- Conversation -->
+      <div class="chat-main" id="chat-main" hidden>
+        <div class="chat-log" id="chat-log" role="log" aria-label="Conversation with Claude"></div>
+        <div class="chat-footer">
+          <form class="chat-composer" id="chat-form">
+            <textarea id="chat-input" rows="1" placeholder="Ask Claude to build or change the circuit…" aria-label="Message Claude"></textarea>
+            <button type="submit" class="chat-send-btn" id="chat-send-btn" title="Send (Enter)" aria-label="Send">
+              <span class="material-symbols-outlined">arrow_upward</span>
+            </button>
+            <button type="button" class="chat-send-btn chat-stop-btn" id="chat-stop-btn" title="Stop (Esc)" aria-label="Stop" hidden>
+              <span class="material-symbols-outlined">stop</span>
+            </button>
+          </form>
+          <div class="chat-meta-row">
+            <span class="chat-meta" id="chat-meta"></span>
+            <span class="chat-hint">⌘Z undoes a whole reply</span>
+          </div>
+        </div>
+      </div>
+    </aside>
   </div>
 
   <!-- Hidden file input for loading circuits -->

@@ -44,6 +44,7 @@ import { KeyboardHandler } from './KeyboardHandler.js';
 import { StrayWireChecker } from './StrayWireChecker.js';
 import { ClipboardManager } from './ClipboardManager.js';
 import { installAutomationApi } from './AutomationApi.js';
+import { installChatPane } from './chat/ChatPane.js';
 
 class CircuitEditorApp {
     constructor() {
@@ -1179,5 +1180,6 @@ class CircuitEditorApp {
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
     window.circuitEditor = new CircuitEditorApp();
-    installAutomationApi(window.circuitEditor);
+    const api = installAutomationApi(window.circuitEditor);
+    installChatPane(window.circuitEditor, api);
 });

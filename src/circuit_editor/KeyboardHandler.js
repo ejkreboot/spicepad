@@ -31,6 +31,9 @@ export class KeyboardHandler {
 
         if (isFormField) return;
 
+        // Claude is editing the circuit from the chat pane: the schematic is locked until it finishes
+        if (app.assistantBusy) return;
+
         if (app.textEditor.handleKeyDown(event)) {
             return;
         }

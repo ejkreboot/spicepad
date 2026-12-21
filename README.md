@@ -96,6 +96,17 @@ The built files will be in the `dist/` directory.
 
 Hover between the circuit canvas and the Results panel to reveal the resize handle (vertical dots). Click and drag left or right to adjust the panel width.
 
+## Chat with Claude
+
+The circuit editor has a chat pane (the **Claude** button in the header, or ⌘. / Ctrl+.) where you can ask Claude to build, change, simulate and explain circuits. Claude works through the same operations as the [Automation API](#automation-api-windowspicepad) (placing parts, drawing wires, setting directives, running simulations, plotting), and you watch the schematic change as it works. Code: [`src/circuit_editor/chat/`](src/circuit_editor/chat/).
+
+- **Your own API key.** On first use the pane asks for an Anthropic API key ([create one in the Claude Console](https://platform.claude.com/settings/keys)), checks it with a free request, and keeps it in this browser only: in `localStorage` with "Remember on this device", otherwise in `sessionStorage` for the tab. Requests go straight from the browser to `api.anthropic.com`; usage is billed to that key's account. Settings (gear icon) change the model and effort and remove the key.
+- **One undo step per reply.** While Claude works, the schematic is locked (Stop is on the banner and in the chat). Everything a reply changed is a single undo step (⌘Z), and the reply's summary in the chat has a **Revert** button.
+- **Stays in sync.** If you edit or revert between messages, the next message tells Claude so it re-reads the circuit.
+- **What Claude can do.** A fixed set of tools (`chatTools.js`): read the circuit, list part types, add/delete parts and subcircuits, set values, add/delete wires, check connectivity, set the simulation directives, run a background simulation (statistics and `meas` results), show a plot in the chat (Claude sees it too), and press the editor's Run button. There is deliberately no "run JavaScript" tool.
+- **Cost.** The pane footer shows the model, conversation size and an estimated cost for the chat; long chats re-send the whole conversation each turn, so start a new chat for unrelated work. Prompt caching keeps repeat context cheap.
+- The conversation is saved in IndexedDB and restored on reload. **New chat** clears it (the circuit is untouched).
+
 ## Automation API (`window.spicepad`)
 
 The circuit editor page (`/sim`) exposes a scripting API on `window.spicepad`, defined in [`src/circuit_editor/AutomationApi.js`](src/circuit_editor/AutomationApi.js). It lets you drive SpicePad from the browser console, or lets an AI agent (e.g. a Claude session with browser tools) control it by running JavaScript in the page. Every function returns plain JSON-friendly data.
