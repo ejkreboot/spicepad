@@ -134,7 +134,7 @@ r.analyses[0].vectors.map(v => [v.name, v.stats])
 | `plotImage(result, opts)` | Draw one analysis of a `run()` result as an image styled like the editor's plots. See below. |
 | `capturePlots(opts)` | Images of the plots the editor is showing: Run-button results and the Compare view, if it is open. Operating-point tables are skipped. Returns `[{ id, title, format, width, height, image }]`. |
 | `showImages(images)` / `hideImages()` | Show images (from `plotImage`/`capturePlots`, or data URLs) in a full-page overlay so a browser screenshot can see them. Click the overlay to close it. |
-| `saveCircuit()` / `loadCircuit(json)` | Serialize the circuit (same JSON as the Save button) or replace it from an object or string. Loading clears undo history. |
+| `saveCircuit()` / `loadCircuit(json)` | Serialize the circuit (same JSON as the Save button) or replace it from an object or string. Each subcircuit's `.subckt` text is stored once in a top-level `subcircuits` table and parts point at it by `definitionRef`; files without the table still load. Loading clears undo history. |
 
 `run()` options:
 

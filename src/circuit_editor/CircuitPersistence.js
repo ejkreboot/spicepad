@@ -7,6 +7,7 @@ import { Component } from './Component.js';
 import { migrateLegacyCircuit } from '../common/legacySymbolMigration.js';
 import { exportKicadProject } from './KicadExporter.js';
 import { createZip } from '../common/zip.js';
+import { compactSubcircuits, expandSubcircuits } from './SubcircuitTable.js';
 
 export class CircuitPersistence {
     constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge, confirmBeforeExport }) {
@@ -43,19 +44,22 @@ export class CircuitPersistence {
     }
 
     serialize(componentCounter, designatorCounters) {
+        // Each subcircuit definition is saved once, however many parts use it
+        const { components, subcircuits } = compactSubcircuits(this.componentManager.components.map(comp => ({
+            id: comp.id,
+            name: comp.name,
+            x: comp.x,
+            y: comp.y,
+            width: comp.width,
+            height: comp.height,
+            rotation: comp.rotation,
+            pins: comp.pins,
+            meta: comp.meta
+        })));
         return {
-            version: 1,
-            components: this.componentManager.components.map(comp => ({
-                id: comp.id,
-                name: comp.name,
-                x: comp.x,
-                y: comp.y,
-                width: comp.width,
-                height: comp.height,
-                rotation: comp.rotation,
-                pins: comp.pins,
-                meta: comp.meta
-            })),
+            version: subcircuits ? 2 : 1,
+            components,
+            ...(subcircuits ? { subcircuits } : {}),
             wires: this.wireGraph.toJSON(),
             probes: this.probeManager.toJSON(),
             texts: this.textManager.toJSON(),
@@ -70,7 +74,7 @@ export class CircuitPersistence {
     deserialize(data) {
         // Parts saved from older built-in symbols carry their old pins and models;
         // bring them up to date (moving any wires on moved pins along)
-        data = migrateLegacyCircuit(data);
+        data = migrateLegacyCircuit(expandSubcircuits(data));
 
         this.componentManager.components = [];
         this.componentManager.pinNodeIdsByComponent.clear();
