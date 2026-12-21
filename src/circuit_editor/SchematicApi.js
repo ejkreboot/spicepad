@@ -624,20 +624,10 @@ export function createSchematicApi(app) {
         deletePart(ref, { keepWires = false } = {}) {
             const c = findPart(ref);
             const before = describePart(c, generateNetMap().netMap);
-            const pinMap = cm.pinNodeIdsByComponent.get(c.id);
-            const owners = pinOwners();
             edit('Delete part', () => {
-                if (pinMap) {
-                    for (const [pinId, nodeId] of [...pinMap]) {
-                        // A node shared with another part's pin (e.g. a flag dropped on a pin) must
-                        // stay, or that part is cut off; keepWires leaves every pin's wiring in place
-                        const shared = owners.get(nodeId)?.find(({ component }) => component !== c);
-                        if (!keepWires && !shared) continue;
-                        pinMap.delete(pinId);
-                        const node = graph.getNode(nodeId);
-                        if (node && shared) Object.assign(node, { componentId: shared.component.id, pinId: shared.pin.id });
-                    }
-                }
+                // keepWires leaves every pin's wiring in place: unhook the pins so removeComponent
+                // keeps their nodes (it already keeps a node another part's pin shares)
+                if (keepWires) cm.pinNodeIdsByComponent.get(c.id)?.clear();
                 cm.removeComponent(c.id);
                 graph.cleanup();
             });
