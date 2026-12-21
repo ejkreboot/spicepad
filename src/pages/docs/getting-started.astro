@@ -64,6 +64,12 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
   </ul>
   <p>When you delete a component or wire, any orphaned wire nodes are automatically cleaned up.</p>
 
+  <h2>Copying and Pasting</h2>
+  <p>Select items with a selection box, then press <kbd>⌘/Ctrl + C</kbd> to copy them, or <kbd>⌘/Ctrl + X</kbd> to cut them. With nothing selected, copy takes the component under the mouse. Components (subcircuits included), wires, text labels and probes can all be copied together; wires between copied parts come along with them.</p>
+  <p>Press <kbd>⌘/Ctrl + V</kbd> to paste. The copy follows the mouse; click to drop it, or press <kbd>Escape</kbd> to cancel. Like a moved selection, it connects to any wire or pin it is dropped on. <kbd>⌘/Ctrl + D</kbd> duplicates the selection in one step without touching the clipboard.</p>
+  <p>Pasted parts get the next free designators (R1 becomes R3, say), and pasted probes get new labels so their plots stay apart. Net flags and grounds keep their names, so a pasted net flag joins the same net as the original. A paste is a single undo step.</p>
+  <p>Copies also go to the system clipboard, so you can paste into a circuit opened later or in another SpicePad window.</p>
+
   <h2>Finding Stray Wires</h2>
   <p>A wire can end up connected to nothing, for example after deleting the part it led to, or off-screen where you can't see it. Click the broom button in the toolbar to find these stray wires. It selects every wire piece that touches no component pin, plus every dead end (a wire running from a loose end back to a pin or junction), and zooms to them. Press <kbd>Delete</kbd> to remove them; undo brings them back. Dead ends that carry a probe are left alone.</p>
   <p>Stray wires don't change the simulation, but they clutter the schematic and are included in exports. Export KiCad and Run warn you when any exist, with a choice to show them or continue anyway; once you continue, you aren't asked again until the stray wires change.</p>
@@ -89,6 +95,10 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
       <tr><td><kbd>F</kbd></td><td>Zoom to fit the whole circuit</td></tr>
       <tr><td><kbd>⌘/Ctrl + Z</kbd></td><td>Undo</td></tr>
       <tr><td><kbd>⌘/Ctrl + Shift + Z</kbd></td><td>Redo</td></tr>
+      <tr><td><kbd>⌘/Ctrl + C</kbd></td><td>Copy the selection (or the component under the mouse)</td></tr>
+      <tr><td><kbd>⌘/Ctrl + X</kbd></td><td>Cut the selection</td></tr>
+      <tr><td><kbd>⌘/Ctrl + V</kbd></td><td>Paste; click to place it, <kbd>Escape</kbd> to cancel</td></tr>
+      <tr><td><kbd>⌘/Ctrl + D</kbd></td><td>Duplicate the selection (or the component under the mouse)</td></tr>
       <tr><td><kbd>⌘/Ctrl + Enter</kbd></td><td>Run simulation</td></tr>
       <tr><td><kbd>Escape</kbd></td><td>Exit current mode / clear selection</td></tr>
       <tr><td><kbd>Delete / Backspace</kbd></td><td>Delete selected items</td></tr>

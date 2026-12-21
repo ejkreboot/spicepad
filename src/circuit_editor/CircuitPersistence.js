@@ -274,13 +274,20 @@ export class CircuitPersistence {
         }
     }
 
-    setupAutoSave(getCounters) {
+    /**
+     * @param {Function} getCounters
+     * @param {() => boolean} [isMidEdit] - True while the circuit is in a transient state
+     *   that should not be saved (pasted items still following the mouse)
+     */
+    setupAutoSave(getCounters, isMidEdit = () => false) {
         this._autoSaveInterval = setInterval(() => {
+            if (isMidEdit()) return;
             const { componentCounter, designatorCounters } = getCounters();
             this.saveToLocalStorage(componentCounter, designatorCounters);
         }, 5000);
 
         window.addEventListener('beforeunload', () => {
+            if (isMidEdit()) return;
             const { componentCounter, designatorCounters } = getCounters();
             this.saveToLocalStorage(componentCounter, designatorCounters);
         });

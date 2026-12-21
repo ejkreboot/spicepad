@@ -31,11 +31,13 @@ export class WireGraph {
      * return the existing node's ID instead.
      * @param {number} x 
      * @param {number} y 
+     * @param {{ merge?: boolean }} [options] - merge: false always makes a new node, even
+     *   where one already sits (for items placed on top of the circuit before they settle)
      * @returns {number} Node ID
      */
-    addNode(x, y) {
+    addNode(x, y, { merge = true } = {}) {
         // Check for existing node at this location
-        const existing = this.getNodeAt(x, y, 0.001);
+        const existing = merge ? this.getNodeAt(x, y, 0.001) : null;
         if (existing) {
             return existing.id;
         }

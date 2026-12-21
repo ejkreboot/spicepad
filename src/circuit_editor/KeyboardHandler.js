@@ -2,7 +2,7 @@
  * KeyboardHandler - Routes keyboard events to the appropriate modules.
  *
  * Thin dispatcher that maps key combinations to tool switching, undo/redo,
- * simulation, placement, rotation, and deletion actions.
+ * copy/paste, simulation, placement, rotation, and deletion actions.
  */
 
 export class KeyboardHandler {
@@ -33,6 +33,44 @@ export class KeyboardHandler {
 
         if (app.textEditor.handleKeyDown(event)) {
             return;
+        }
+
+        // While pasted items follow the mouse: click or Enter drops them, Escape (or
+        // undo) takes them away; other keys wait until they are placed
+        if (app.clipboard.isPlacing) {
+            const isUndo = event.key.toLowerCase() === 'z' && (event.metaKey || event.ctrlKey);
+            if (event.key === 'Escape' || isUndo) {
+                event.preventDefault();
+                app.clipboard.cancelPlacement();
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                app.clipboard.commitPlacement();
+            }
+            return;
+        }
+
+        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+            switch (event.key.toLowerCase()) {
+                case 'c':
+                    // Leave a text selection on the page (e.g. in the results panel) to the browser
+                    if (window.getSelection()?.toString()) return;
+                    event.preventDefault();
+                    app.clipboard.copy();
+                    return;
+                case 'x':
+                    if (window.getSelection()?.toString()) return;
+                    event.preventDefault();
+                    app.clipboard.cut();
+                    return;
+                case 'v':
+                    // No preventDefault: the browser's paste event brings the system clipboard
+                    app.clipboard.requestPaste();
+                    return;
+                case 'd':
+                    event.preventDefault();
+                    app.clipboard.duplicate();
+                    return;
+            }
         }
 
         if (event.key === 'Escape') {

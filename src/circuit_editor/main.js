@@ -42,6 +42,7 @@ import { ComponentEditorModal } from './ComponentEditorModal.js';
 import { LibraryManager } from './LibraryManager.js';
 import { KeyboardHandler } from './KeyboardHandler.js';
 import { StrayWireChecker } from './StrayWireChecker.js';
+import { ClipboardManager } from './ClipboardManager.js';
 import { installAutomationApi } from './AutomationApi.js';
 
 class CircuitEditorApp {
@@ -191,6 +192,9 @@ class CircuitEditorApp {
         // Ghost preview
         this._setupGhostPreview();
 
+        // Copy/paste; its mouse handlers wrap all the others, so it comes after them
+        this.clipboard = new ClipboardManager(this);
+
         // Component editor modal
         this.componentEditorModal.setupComponentEditor();
 
@@ -240,7 +244,7 @@ class CircuitEditorApp {
         this.persistence.setupAutoSave(() => ({
             componentCounter: this._componentCounter,
             designatorCounters: this._designatorCounters
-        }));
+        }), () => this.clipboard.isPlacing);
         
         // Setup results panel resize
         this._setupResultsPanelResize();
@@ -443,6 +447,8 @@ class CircuitEditorApp {
     // ==================== Tool State ====================
 
     _setTool(toolName) {
+        // Switching tools drops pasted items still following the mouse
+        this.clipboard?.commitPlacement();
         this._currentTool = toolName;
         switch (toolName) {
             case 'wire':
@@ -485,6 +491,7 @@ class CircuitEditorApp {
     }
 
     _clearSelection() {
+        this.clipboard?.commitPlacement();
         this.selectionManager?.clearSelection();
         this.libraryManager.selectedComponentId = null;
         this.libraryManager.clearSelection();

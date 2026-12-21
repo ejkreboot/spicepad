@@ -82,6 +82,18 @@ export class ComponentManager {
 	}
 
 	/**
+	 * Add a component whose pins get nodes of their own, not joined to any wire or pin
+	 * already under them. For pasted parts, which connect only once they are dropped.
+	 * @param {import('./Component.js').Component} component
+	 * @returns {Map<string, number>} Pin id -> wire node id
+	 */
+	addComponentDetached(component) {
+		this.components.push(component);
+		this._registerComponentPins(component, { merge: false });
+		return this.pinNodeIdsByComponent.get(component.id);
+	}
+
+	/**
 	 * Attach a single-pin symbol (net flag, ground) to a wire its pin lands on mid-segment
 	 * by splitting the wire at the pin. Multi-pin parts are skipped so dropping one along
 	 * a wire does not short it out.
@@ -770,11 +782,11 @@ export class ComponentManager {
     
 	// ==================== Pin Registration ====================
     
-	_registerComponentPins(component) {
+	_registerComponentPins(component, { merge = true } = {}) {
 		const map = new Map();
 		for (const pin of component.pins) {
 			const pos = component.getPinWorldPosition(pin);
-			const nodeId = this.wireGraph.addNode(pos.x, pos.y);
+			const nodeId = this.wireGraph.addNode(pos.x, pos.y, { merge });
 			const node = this.wireGraph.getNode(nodeId);
 			if (node) {
 				node.isComponentPin = true;

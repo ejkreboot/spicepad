@@ -243,8 +243,48 @@ export class SelectionManager {
         return false;
     }
 
-    _beginGroupDrag(startWorld) {
-        this.onGroupDragStart?.();
+    /**
+     * Move the current selection with the mouse, without a button held, until
+     * finishFloatingMove or cancelFloatingMove. Used to place pasted items.
+     * Records no undo step of its own; the caller does.
+     * @param {{x: number, y: number}} startWorld - Snapped point the selection moves relative to
+     */
+    beginFloatingMove(startWorld) {
+        this._beginGroupDrag(startWorld, { notify: false });
+        // Pasted items are wired only to each other, so they move as one rigid piece:
+        // no rerouting of wires part by part, which would add bends and rename segments
+        this.groupDrag.rigid = true;
+    }
+
+    /** @param {{x: number, y: number}} world - Mouse position (snapped here) */
+    updateFloatingMove(world) {
+        if (!this.groupDrag) return;
+        this._updateGroupDrag(this.viewport.snapToGrid(world.x, world.y));
+        this.viewport.render();
+    }
+
+    /**
+     * Drop the floating selection, connecting it to whatever it lands on
+     * @param {{x: number, y: number}} [world] - Final mouse position; omit to drop where it is
+     */
+    finishFloatingMove(world) {
+        if (!this.groupDrag) return;
+        if (world) this._updateGroupDrag(this.viewport.snapToGrid(world.x, world.y));
+        this._finishGroupDrag({ notify: false });
+        this.viewport.render();
+    }
+
+    /** Stop following the mouse without connecting anything (the caller restores state) */
+    cancelFloatingMove() {
+        this.groupDrag = null;
+    }
+
+    isFloatingMoveActive() {
+        return Boolean(this.groupDrag);
+    }
+
+    _beginGroupDrag(startWorld, { notify = true } = {}) {
+        if (notify) this.onGroupDragStart?.();
         const wireState = this._captureWireState();
         const componentPositions = new Map();
         for (const component of this.componentManager.components) {
@@ -288,11 +328,11 @@ export class SelectionManager {
 
         this._applyComponentDelta(dx, dy);
         this._applyWireDelta(dx, dy);
-        this._fixDiagonalSegments(this.groupDrag.movedNodeIds);
+        if (!this.groupDrag.rigid) this._fixDiagonalSegments(this.groupDrag.movedNodeIds);
         this._applyAnnotationDelta(dx, dy);
     }
 
-    _finishGroupDrag() {
+    _finishGroupDrag({ notify = true } = {}) {
         if (!this.groupDrag) return;
         for (const componentId of this.groupDrag.componentPositions.keys()) {
             const component = this.componentManager.components.find(c => c.id === componentId);
@@ -302,7 +342,7 @@ export class SelectionManager {
         // Probe tips now sit on the moved wires (or wherever they were dropped)
         this.probeManager?.refreshConnections();
         this.groupDrag = null;
-        this.onGroupDragComplete?.();
+        if (notify) this.onGroupDragComplete?.();
     }
 
     _applyAnnotationDelta(dx, dy) {
@@ -330,7 +370,18 @@ export class SelectionManager {
             const snapped = this.viewport.snapToGrid(startPos.x + dx, startPos.y + dy);
             component.x = snapped.x;
             component.y = snapped.y;
-            this.componentManager.syncComponentPins(component);
+            if (this.groupDrag.rigid) {
+                // Move the pin nodes along without rerouting the wires on them
+                const pinMap = this.componentManager.pinNodeIdsByComponent.get(component.id);
+                for (const pin of component.pins) {
+                    const nodeId = pinMap?.get(pin.id);
+                    if (!nodeId) continue;
+                    const pos = component.getPinWorldPosition(pin);
+                    this.wireGraph.updateNode(nodeId, pos.x, pos.y);
+                }
+            } else {
+                this.componentManager.syncComponentPins(component);
+            }
         }
     }
 

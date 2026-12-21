@@ -10,6 +10,7 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 - **Custom Components**: Import and manage custom component libraries
 - **Probes**: Add voltage and current probes directly on the schematic
 - **Undo/Redo**: Undo/redo support
+- **Copy/Paste**: Copy, cut, paste and duplicate parts, subcircuits, wires, labels and probes
 - **Auto-Save**: Automatic local storage backup of your work
 - **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them. Export and Run warn first if any exist.
 - **KiCad Export**: Export the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
@@ -85,6 +86,9 @@ The built files will be in the `dist/` directory.
 - `⌘↵` (Cmd+Enter) - Run simulation
 - `⌘Z` - Undo
 - `⌘⇧Z` - Redo
+- `⌘C` / `⌘X` - Copy / cut the selection (or the part under the mouse)
+- `⌘V` - Paste: the copy follows the mouse; click to drop it, `Esc` to cancel
+- `⌘D` - Duplicate the selection (or the part under the mouse)
 - Mouse wheel - Zoom in/out
 - Middle mouse drag - Pan canvas
 
