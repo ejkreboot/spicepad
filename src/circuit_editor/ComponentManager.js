@@ -127,10 +127,21 @@ export class ComponentManager {
 		// Unregister pins from wire graph
 		const pinMap = this.pinNodeIdsByComponent.get(componentId);
 		if (pinMap) {
+			this.pinNodeIdsByComponent.delete(componentId);
 			for (const nodeId of pinMap.values()) {
+				// A pin dropped on another part's pin (a net flag on a resistor lead, say)
+				// shares that pin's node: keep it for the part that stays and hand it over
+				const owner = this._findPinOwner(nodeId);
+				if (owner) {
+					const node = this.wireGraph.getNode(nodeId);
+					if (node) {
+						node.componentId = owner.componentId;
+						node.pinId = owner.pinId;
+					}
+					continue;
+				}
 				this.wireGraph.removeNode(nodeId);
 			}
-			this.pinNodeIdsByComponent.delete(componentId);
 		}
 		
 		// Remove from components array
@@ -771,6 +782,20 @@ export class ComponentManager {
 
 	_getPinNodeId(componentId, pinId) {
 		return this.pinNodeIdsByComponent.get(componentId)?.get(pinId) ?? null;
+	}
+
+	/**
+	 * Find a registered component pin that uses the given wire-graph node
+	 * @param {number} nodeId
+	 * @returns {{ componentId: string, pinId: string } | null}
+	 */
+	_findPinOwner(nodeId) {
+		for (const [componentId, pinMap] of this.pinNodeIdsByComponent) {
+			for (const [pinId, pinNodeId] of pinMap) {
+				if (pinNodeId === nodeId) return { componentId, pinId };
+			}
+		}
+		return null;
 	}
 
 	_isPinFloating(nodeId) {
