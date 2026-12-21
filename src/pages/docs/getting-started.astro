@@ -64,6 +64,11 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
   </ul>
   <p>When you delete a component or wire, any orphaned wire nodes are automatically cleaned up.</p>
 
+  <h2>Finding Stray Wires</h2>
+  <p>A wire can end up connected to nothing, for example after deleting the part it led to, or off-screen where you can't see it. Click the broom button in the toolbar to find these stray wires. It selects every wire piece that touches no component pin, plus every dead end (a wire running from a loose end back to a pin or junction), and zooms to them. Press <kbd>Delete</kbd> to remove them; undo brings them back. Dead ends that carry a probe are left alone.</p>
+  <p>Stray wires don't change the simulation, but they clutter the schematic and are included in exports. Export KiCad and Run warn you when any exist, with a choice to show them or continue anyway; once you continue, you aren't asked again until the stray wires change.</p>
+  <p>To see the whole circuit at once, click the zoom-to-fit button next to the zoom level, or press <kbd>F</kbd>.</p>
+
   <h2>Putting It All Together</h2>
   <img src="/docs/getting_started/simple_circuit.png" alt="Example circuit — low pass filter" class="docs-img">
   <p>The screenshot above shows a simple low-pass filter built with SpicePad. Components are wired together, labels are positioned for readability, and a title is added with the text tool.</p>
@@ -81,6 +86,7 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
       <tr><td><kbd>P</kbd></td><td>Probe mode</td></tr>
       <tr><td><kbd>R</kbd></td><td>Rotate component / probe</td></tr>
       <tr><td><kbd>C</kbd></td><td>Place selected component</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Zoom to fit the whole circuit</td></tr>
       <tr><td><kbd>⌘/Ctrl + Z</kbd></td><td>Undo</td></tr>
       <tr><td><kbd>⌘/Ctrl + Shift + Z</kbd></td><td>Redo</td></tr>
       <tr><td><kbd>⌘/Ctrl + Enter</kbd></td><td>Run simulation</td></tr>

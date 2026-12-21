@@ -130,6 +130,11 @@ export class KeyboardHandler {
                     }
                 }
                 break;
+            case 'f':
+                if (!event.ctrlKey && !event.metaKey) {
+                    app._zoomToFit();
+                }
+                break;
             case 'delete':
             case 'backspace':
                 if (!event.ctrlKey && !event.metaKey) {

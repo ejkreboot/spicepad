@@ -513,6 +513,94 @@ export class WireGraph {
     }
 
     /**
+     * Find wires that do nothing electrically:
+     * - floating pieces: connected wire groups that touch no component pin
+     * - dead ends: runs of wire from a loose end back to the first pin or junction
+     * Wire carrying one of the keep nodes (e.g. a probe's node) is never counted as a dead end.
+     * @param {{ keep?: Iterable<number> }} [options]
+     * @returns {{ floating: Array<{segmentIds: string[], nodeIds: number[]}>,
+     *            deadEnds: Array<{segmentIds: string[], nodeIds: number[]}>,
+     *            segmentIds: string[], count: number }}
+     */
+    findStrayWires({ keep = [] } = {}) {
+        const keepIds = new Set(keep);
+        const livePinIds = this.getLivePinIds?.();
+        const isPin = (node) => !!node?.isComponentPin && (!livePinIds || livePinIds.has(node.id));
+
+        // Adjacency: node id -> [{ other, segmentId }]
+        const adjacency = new Map();
+        for (const segment of this.segments.values()) {
+            if (!this.nodes.has(segment.nodeId1) || !this.nodes.has(segment.nodeId2)) continue;
+            for (const [a, b] of [[segment.nodeId1, segment.nodeId2], [segment.nodeId2, segment.nodeId1]]) {
+                if (!adjacency.has(a)) adjacency.set(a, []);
+                adjacency.get(a).push({ other: b, segmentId: segment.id });
+            }
+        }
+
+        const floating = [];
+        const deadEnds = [];
+        const visited = new Set();
+
+        for (const startId of adjacency.keys()) {
+            if (visited.has(startId)) continue;
+
+            // Gather one connected wire group
+            const nodeIds = [];
+            const segmentIds = new Set();
+            const queue = [startId];
+            visited.add(startId);
+            while (queue.length) {
+                const id = queue.shift();
+                nodeIds.push(id);
+                for (const { other, segmentId } of adjacency.get(id)) {
+                    segmentIds.add(segmentId);
+                    if (!visited.has(other)) {
+                        visited.add(other);
+                        queue.push(other);
+                    }
+                }
+            }
+
+            if (!nodeIds.some(id => isPin(this.nodes.get(id)))) {
+                floating.push({ segmentIds: [...segmentIds], nodeIds });
+                continue;
+            }
+
+            // Walk each loose end back to the first pin, junction or kept node
+            for (const endId of nodeIds) {
+                const endNode = this.nodes.get(endId);
+                if (adjacency.get(endId).length !== 1 || isPin(endNode) || keepIds.has(endId)) continue;
+
+                const runSegments = [];
+                const runNodes = [endId];
+                let prevId = null;
+                let currentId = endId;
+                let keepRun = false;
+                while (true) {
+                    const next = adjacency.get(currentId).find(edge => edge.other !== prevId);
+                    if (!next) break;
+                    runSegments.push(next.segmentId);
+                    prevId = currentId;
+                    currentId = next.other;
+                    const node = this.nodes.get(currentId);
+                    if (isPin(node) || adjacency.get(currentId).length !== 2) break;
+                    if (keepIds.has(currentId)) {
+                        keepRun = true;
+                        break;
+                    }
+                    runNodes.push(currentId);
+                }
+                if (!keepRun && runSegments.length) {
+                    deadEnds.push({ segmentIds: runSegments, nodeIds: runNodes });
+                }
+            }
+        }
+
+        const segmentIds = [...floating, ...deadEnds].flatMap(group => group.segmentIds);
+        return { floating, deadEnds, segmentIds, count: floating.length + deadEnds.length };
+    }
+
+    /**
      * Run all cleanup operations
      * @param {{ keep?: Iterable<number> }} [options] - keep: node IDs never pruned as orphans
      */

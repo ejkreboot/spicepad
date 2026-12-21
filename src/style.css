@@ -1951,6 +1951,13 @@ main {
     color: #3b82f6;
 }
 
+.stray-wire-message {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #333;
+}
+
 .netlist-output {
     min-height: 140px;
     max-height: 100%;

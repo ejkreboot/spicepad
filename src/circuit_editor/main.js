@@ -17,6 +17,7 @@
  *   - ResultsPlotter: Plotly-based result visualization
  *   - CircuitPersistence: save/load/autosave
  *   - KeyboardHandler: keyboard shortcut routing
+ *   - StrayWireChecker: finding unconnected wires and warning before export/run
  */
 
 import '../style.css';
@@ -40,6 +41,7 @@ import { CircuitPersistence } from './CircuitPersistence.js';
 import { ComponentEditorModal } from './ComponentEditorModal.js';
 import { LibraryManager } from './LibraryManager.js';
 import { KeyboardHandler } from './KeyboardHandler.js';
+import { StrayWireChecker } from './StrayWireChecker.js';
 import { installAutomationApi } from './AutomationApi.js';
 
 class CircuitEditorApp {
@@ -78,6 +80,18 @@ class CircuitEditorApp {
             isTextDragEnabled: () => this._currentTool !== 'text'
         });
         this.textEditor = new TextEditor(this.viewport, this.textManager);
+        this.strayWireChecker = new StrayWireChecker({
+            wireGraph: this.wireGraph,
+            probeManager: this.probeManager,
+            selectionManager: this.selectionManager,
+            viewport: this.viewport,
+            onBeforeSelect: () => {
+                this.wireEditor.finishDrawing();
+                this._setTool('select');
+                this._updateToolButtons('select');
+            },
+            setStatus: (message) => this._setStatus(message)
+        });
         this.undoManager = new UndoManager();
         this._pendingEditState = null;
         // Each wire stroke or drag is recorded as one undo step from start to finish
@@ -134,7 +148,8 @@ class CircuitEditorApp {
             simulationRuntime: new SimulationRuntimeManager(),
             probeManager: this.probeManager,
             resultsPlotter: this.resultsPlotter,
-            onSave: () => this._saveToLocalStorage()
+            onSave: () => this._saveToLocalStorage(),
+            confirmBeforeRun: () => this.strayWireChecker.confirmBefore('Run simulation')
         });
 
         this.persistence = new CircuitPersistence({
@@ -148,7 +163,8 @@ class CircuitEditorApp {
                 const ta = document.getElementById('simulation-preview');
                 if (ta) ta.value = text;
             },
-            onUpdateSimBadge: () => this.simulationController.updateSimulationBadge()
+            onUpdateSimBadge: () => this.simulationController.updateSimulationBadge(),
+            confirmBeforeExport: () => this.strayWireChecker.confirmBefore('Export')
         });
 
         this.keyboardHandler = new KeyboardHandler(this);
@@ -228,7 +244,52 @@ class CircuitEditorApp {
         return this.componentEditorModal.isModalOpen
             || this.subcircuitManager.isModalOpen
             || this.simulationController.isModalOpen
-            || this._netlistModalOpen;
+            || this._netlistModalOpen
+            || this.strayWireChecker.isModalOpen;
+    }
+
+    _setStatus(message) {
+        const statusMessage = document.getElementById('status-message');
+        if (statusMessage) statusMessage.textContent = message;
+    }
+
+    // ==================== View ====================
+
+    /**
+     * World-space box around every part, wire, probe and text, or null if empty
+     */
+    _getContentBounds() {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        const add = (x, y, w = 0, h = 0) => {
+            if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x + w);
+            maxY = Math.max(maxY, y + h);
+        };
+        // Labels sit outside a part's box, so allow some room around it
+        const labelRoom = 20;
+        for (const component of this.componentManager.components) {
+            const b = this.componentManager.getComponentBounds(component);
+            add(b.x - labelRoom, b.y - labelRoom, b.width + labelRoom * 2, b.height + labelRoom * 2);
+        }
+        for (const node of this.wireGraph.getAllNodes()) add(node.x, node.y);
+        for (const probe of this.probeManager.probes) add(probe.x - 30, probe.y - 50, 60, 60);
+        for (const text of this.textManager.texts) {
+            const b = this.textManager._getTextBounds(text);
+            if (b) add(b.x, b.y, b.width, b.height);
+            else add(text.x, text.y);
+        }
+        return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+    }
+
+    _zoomToFit() {
+        const bounds = this._getContentBounds();
+        if (!bounds) {
+            this.viewport.resetView();
+            return;
+        }
+        this.viewport.fitToBounds(bounds, { padding: 40, maxZoom: 2 });
     }
 
     // ==================== UI Setup ====================
@@ -266,6 +327,11 @@ class CircuitEditorApp {
             };
         }
         
+        document.getElementById('zoom-fit-btn')?.addEventListener('click', () => this._zoomToFit());
+        document.getElementById('find-stray-wires-btn')?.addEventListener('click', () => {
+            this.strayWireChecker.showStrayWires();
+        });
+
         // New (clear) button
         const clearBtn = document.getElementById('clear-btn');
         if (clearBtn) {
@@ -447,6 +513,7 @@ class CircuitEditorApp {
         }
         
         if (deleted) {
+            this._setStatus('Ready'); // Drop any message about what was selected
             this._saveToLocalStorage();
             this.viewport.render();
         }

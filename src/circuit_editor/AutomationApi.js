@@ -195,7 +195,7 @@ export function installAutomationApi(app) {
         },
 
         async runEditor() {
-            await app.simulationController.runSimulation();
+            await app.simulationController.runSimulation({ skipChecks: true });
             await nextFrames(); // plots are drawn in requestAnimationFrame
             return this.lastEditorRun();
         },

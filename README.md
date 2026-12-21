@@ -11,6 +11,8 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 - **Probes**: Add voltage and current probes directly on the schematic
 - **Undo/Redo**: Undo/redo support
 - **Auto-Save**: Automatic local storage backup of your work
+- **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them. Export and Run warn first if any exist.
+- **KiCad Export**: Export the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
 
 ### Simulation Capabilities
 - **DC Sweep Analysis**: Sweep voltage/current sources and plot results
@@ -79,6 +81,7 @@ The built files will be in the `dist/` directory.
 - `S` - Select tool
 - `P` - Probe tool
 - `D` - Delete tool
+- `F` - Zoom to fit the whole circuit
 - `⌘↵` (Cmd+Enter) - Run simulation
 - `⌘Z` - Undo
 - `⌘⇧Z` - Redo
