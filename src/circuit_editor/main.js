@@ -43,6 +43,8 @@ import { LibraryManager } from './LibraryManager.js';
 import { KeyboardHandler } from './KeyboardHandler.js';
 import { StrayWireChecker } from './StrayWireChecker.js';
 import { ClipboardManager } from './ClipboardManager.js';
+import { ResultsPanel } from './ResultsPanel.js';
+import { SchematicExporter, saveSchematicAs } from './SchematicExporter.js';
 import { installAutomationApi } from './AutomationApi.js';
 import { installChatPane } from './chat/ChatPane.js';
 
@@ -169,7 +171,8 @@ class CircuitEditorApp {
             simulationRuntime: new SimulationRuntimeManager(),
             probeManager: this.probeManager,
             resultsPlotter: this.resultsPlotter,
-            onSave: () => this._saveToLocalStorage()
+            onSave: () => this._saveToLocalStorage(),
+            onRunStart: () => this.resultsPanel.reveal()
         });
 
         this.persistence = new CircuitPersistence({
@@ -252,8 +255,26 @@ class CircuitEditorApp {
             designatorCounters: this._designatorCounters
         }), () => this.clipboard.isPlacing);
         
-        // Setup results panel resize
-        this._setupResultsPanelResize();
+        // Results panel: docked, closed or in its own window
+        this.resultsPanel = new ResultsPanel({
+            setStatus: (message) => this._setStatus(message),
+            onBeforeMove: () => this.simulationController.closeCompareModal(),
+            onWindowKeyDown: (event) => {
+                if (event.key === 'Escape') {
+                    this.simulationController.closeCompareModal();
+                } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !this.assistantBusy) {
+                    event.preventDefault();
+                    this.simulationController.runSimulation();
+                }
+            }
+        });
+        document.getElementById('toolbar-run-btn')?.addEventListener('click', () => {
+            this.simulationController.runSimulation();
+        });
+
+        // Schematic as image / PDF
+        this.schematicExporter = new SchematicExporter(this);
+        this._setupExportMenu();
         
         // Initial render
         this.viewport.render();
@@ -964,70 +985,50 @@ class CircuitEditorApp {
         this.persistence.saveToLocalStorage(this._componentCounter, this._designatorCounters);
     }
 
-    // ==================== Results Panel Resize ====================
-    
-    _setupResultsPanelResize() {
-        const resizeHandle = document.getElementById('results-resize-handle');
-        const resultsPanel = document.getElementById('results-panel');
-        
-        if (!resizeHandle || !resultsPanel) return;
-        
-        let isResizing = false;
-        let startX = 0;
-        let startWidth = 0;
-        let resizeTimeout = null;
-        
-        const resizePlots = () => {
-            if (window.Plotly) {
-                const plotAreas = resultsPanel.querySelectorAll('.plot-area');
-                plotAreas.forEach(plotArea => {
-                    try {
-                        const update = {
-                            width: plotArea.offsetWidth,
-                            height: plotArea.offsetHeight
-                        };
-                        window.Plotly.relayout(plotArea, update);
-                    } catch (err) {
-                        // Plot may not be initialized yet
-                    }
-                });
-            }
+    // ==================== Schematic Export ====================
+
+    _setupExportMenu() {
+        const button = document.getElementById('export-btn');
+        const menu = document.getElementById('export-menu');
+        if (!button || !menu) return;
+
+        const setOpen = (open) => {
+            menu.hidden = !open;
+            button.setAttribute('aria-expanded', String(open));
         };
-        
-        resizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            startX = e.clientX;
-            startWidth = resultsPanel.offsetWidth;
-            resizeHandle.classList.add('resizing');
-            document.body.style.cursor = 'col-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
+        button.addEventListener('click', () => setOpen(menu.hidden));
+        // Choosing an item closes the menu too
+        document.addEventListener('click', (event) => {
+            if (!button.contains(event.target)) setOpen(false);
         });
-        
-        document.addEventListener('mousemove', (e) => {
-            if (!isResizing) return;
-            
-            const deltaX = startX - e.clientX;
-            const newWidth = Math.max(280, Math.min(800, startWidth + deltaX));
-            resultsPanel.style.width = `${newWidth}px`;
-            
-            if (resizeTimeout) clearTimeout(resizeTimeout);
-            resizeTimeout = setTimeout(resizePlots, 50);
-        });
-        
-        document.addEventListener('mouseup', () => {
-            if (isResizing) {
-                isResizing = false;
-                resizeHandle.classList.remove('resizing');
-                document.body.style.cursor = '';
-                document.body.style.userSelect = '';
-                
-                if (resizeTimeout) clearTimeout(resizeTimeout);
-                resizePlots();
-            }
+        document.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape' || menu.hidden) return;
+            event.stopPropagation();
+            setOpen(false);
+            button.focus();
+        }, true);
+
+        menu.querySelectorAll('[data-schematic-format]').forEach((item) => {
+            item.addEventListener('click', () => void this._exportSchematic(item.dataset.schematicFormat));
         });
     }
-    
+
+    async _exportSchematic(format) {
+        this.textEditor.finishEditing();
+        if (!this._getContentBounds()) {
+            this._setStatus('Nothing to export: the schematic is empty');
+            return;
+        }
+        if (!(await this.strayWireChecker.confirmBefore('Export'))) return;
+        try {
+            const name = await saveSchematicAs(this.schematicExporter, format);
+            if (name) this._setStatus(`Exported ${name}`);
+        } catch (error) {
+            console.error('Schematic export failed:', error);
+            this._setStatus(`Export failed: ${error.message}`);
+        }
+    }
+
     // ==================== Undo/Redo ====================
     
     _beginEdit() {

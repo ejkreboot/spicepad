@@ -136,6 +136,87 @@ h1 {
 }
 
 /* Results Panel */
+.results-panel[hidden],
+.results-resize-handle[hidden],
+.results-panel .btn-icon[hidden],
+.results-toolbar-actions[hidden] {
+    display: none;
+}
+
+.results-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* The results panel in its own window (ResultsPanel.js) */
+body.results-window {
+    padding: 0;
+    height: 100vh;
+    overflow: hidden;
+}
+
+.results-window .results-panel {
+    width: 100% !important; /* over the width dragged while docked */
+    height: 100%;
+    border: none;
+    border-radius: 0;
+}
+
+.results-window .plot-container .plot-area:not(:has(.op-table)) {
+    height: clamp(260px, 50vh, 640px);
+}
+
+/* Export menu in the circuit toolbar */
+.export-menu-wrapper {
+    position: relative;
+}
+
+.export-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 30;
+    min-width: 170px;
+    padding: 4px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.export-menu[hidden] {
+    display: none;
+}
+
+.export-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: #334155;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.export-menu button:hover,
+.export-menu button:focus-visible {
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+.export-menu .material-symbols-outlined {
+    font-size: 18px;
+}
+
 .results-resize-handle {
     width: 5px;
     cursor: col-resize;

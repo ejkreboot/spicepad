@@ -14,6 +14,7 @@
  *   await spicepad.run({ sim: 'tran 10u 10m', from: 5e-3 })
  *   await spicepad.plotImage(result, { show: true })   // picture of a run() result
  *   await spicepad.capturePlots({ show: true })        // pictures of the editor's plots
+ *   await spicepad.exportSchematic({ format: 'pdf', download: true })
  *
  * Building a circuit (see SchematicApi.js):
  *   spicepad.addPart({ type: 'resistor', designator: 'R1', value: '10k', x: 100, y: 100 })
@@ -22,8 +23,10 @@
  */
 import { SimulationRuntimeManager } from './SimulationRuntime.js';
 import { createSchematicApi } from './SchematicApi.js';
+import { SCHEMATIC_FORMATS, blobToDataUrl, downloadBlob } from './SchematicExporter.js';
+import { onNextFrame, plotlyFor } from './plotWindow.js';
 
-const API_VERSION = 3;
+const API_VERSION = 4;
 const DEFAULT_MAX_POINTS = 2000;
 const DEFAULT_IMAGE_SIZE = { width: 800, height: 400 };
 const OVERLAY_ID = 'spicepad-image-overlay';
@@ -98,6 +101,9 @@ export function installAutomationApi(app) {
                         'Images of the plots the editor is showing (Run-button results and the Compare view, if open).',
                     'showImages(images) / hideImages()':
                         'Show images (from plotImage/capturePlots, or data URLs) in a full-page overlay for a screenshot; click it to close.',
+                    'exportSchematic({ format, scale, maxSize, padding, background, probes, download, show })':
+                        'The schematic as a PNG, JPEG, WebP or PDF, without grid lines and cropped to its contents. '
+                        + 'Returns { format, width, height, scale, image } (a data URL; pdf instead of image for PDF). download: true or a file name also saves it.',
                     'saveCircuit()': 'The circuit as the same JSON the Save button writes.',
                     'loadCircuit(json)': 'Replace the circuit with a saved JSON object or string.',
                     'newCircuit({ keepSimulation })': 'Empty the schematic (one undo step). Keeps the simulation directives unless keepSimulation: false.',
@@ -224,7 +230,7 @@ export function installAutomationApi(app) {
 
         async runEditor() {
             await app.simulationController.runSimulation();
-            await nextFrames(); // plots are drawn in requestAnimationFrame
+            await nextFrames(app.resultsPlotter.spicePlotsEl); // plots are drawn in requestAnimationFrame
             return this.lastEditorRun();
         },
 
@@ -284,9 +290,11 @@ export function installAutomationApi(app) {
          */
         async capturePlots(opts = {}) {
             requirePlotly();
-            await nextFrames();
-            const areas = [...document.querySelectorAll('.plot-area, #compare-plot-area')]
-                .filter((el) => el._fullLayout);
+            // The Results panel and Compare view may be in their own window (see ResultsPanel.js)
+            const { panel, compareModal } = app.resultsPanel;
+            await nextFrames(panel);
+            const areas = [...panel.querySelectorAll('.plot-area'), compareModal?.querySelector('#compare-plot-area')]
+                .filter((el) => el?._fullLayout);
             const shots = [];
             for (const el of areas) {
                 const container = el.closest('.plot-container');
@@ -305,6 +313,30 @@ export function installAutomationApi(app) {
         },
 
         hideImages,
+
+        /**
+         * The schematic as an image or PDF: no grid, selection or cursor, cropped to its contents.
+         * @param {object} [opts]
+         * @param {'png'|'jpeg'|'webp'|'pdf'} [opts.format='png']
+         * @param {number} [opts.scale=4] - pixels per schematic unit (reduced for very large schematics)
+         * @param {number} [opts.maxSize] - cap on the longer side, in pixels
+         * @param {number} [opts.padding=20] - margin in schematic units
+         * @param {string} [opts.background='#ffffff'] - CSS color, or 'transparent' for PNG/WebP
+         * @param {boolean} [opts.probes=true] - include probes
+         * @param {boolean|string} [opts.download=false] - also save it as a file (true, or a file name)
+         * @param {boolean} [opts.show=false] - also show it in the overlay (see showImages)
+         */
+        async exportSchematic({ download = false, show = false, ...opts } = {}) {
+            const { blob, canvas, format, width, height, scale } = await app.schematicExporter.export(opts);
+            const data = await blobToDataUrl(blob);
+            if (download) {
+                downloadBlob(blob, typeof download === 'string' ? download : `circuit.${SCHEMATIC_FORMATS[format].ext}`);
+            }
+            if (show) {
+                showImages([{ image: format === 'pdf' ? canvas.toDataURL() : data, title: 'Schematic' }]);
+            }
+            return { format, width, height, scale, [format === 'pdf' ? 'pdf' : 'image']: data };
+        },
 
         saveCircuit() {
             return app.persistence.serialize(app._componentCounter, app._designatorCounters);
@@ -332,8 +364,9 @@ function requirePlotly() {
     if (!window.Plotly) throw new Error('Plotly is not loaded on this page.');
 }
 
-function nextFrames() {
-    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+// Two frames of the window an element is in
+function nextFrames(el) {
+    return new Promise((resolve) => onNextFrame(el, () => onNextFrame(el, resolve)));
 }
 
 async function toImage(figureOrElement, { format = 'png', width, height } = {}) {
@@ -341,7 +374,9 @@ async function toImage(figureOrElement, { format = 'png', width, height } = {}) 
         width: width ?? DEFAULT_IMAGE_SIZE.width,
         height: height ?? DEFAULT_IMAGE_SIZE.height,
     };
-    const image = await window.Plotly.toImage(figureOrElement, { format, ...size });
+    // A plot on screen belongs to its own window's Plotly
+    const plotly = figureOrElement.nodeType ? plotlyFor(figureOrElement) : window.Plotly;
+    const image = await plotly.toImage(figureOrElement, { format, ...size });
     return { format, ...size, image };
 }
 
@@ -437,7 +472,7 @@ function showImages(images) {
         const img = document.createElement('img');
         img.src = image;
         img.alt = title || 'SpicePad plot';
-        img.style.cssText = 'display:block;max-width:100%;height:auto;';
+        img.style.cssText = 'display:block;max-width:100%;max-height:calc(100vh - 100px);';
         figure.appendChild(img);
         if (title) {
             const caption = document.createElement('figcaption');

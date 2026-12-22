@@ -5,6 +5,13 @@
  * transient / DC sweep plots, and X-Y mode using Plotly.
  */
 
+import { onNextFrame, plotlyFor } from './plotWindow.js';
+
+export const PLOT_CONFIG = {
+    responsive: true,
+    modeBarButtonsToRemove: ['pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']
+};
+
 export class ResultsPlotter {
     constructor(plotsContainer) {
         this.spicePlotsEl = plotsContainer;
@@ -15,8 +22,8 @@ export class ResultsPlotter {
         if (!this.spicePlotsEl) return;
         this.spicePlotsEl.querySelectorAll('.plot-container').forEach(container => {
             const plotArea = container.querySelector('.plot-area');
-            if (plotArea && window.Plotly) {
-                try { window.Plotly.purge(plotArea); } catch (_) {}
+            if (plotArea && plotlyFor(plotArea)) {
+                try { plotlyFor(plotArea).purge(plotArea); } catch (_) {}
             }
         });
         this.spicePlotsEl.innerHTML = `
@@ -161,8 +168,8 @@ export class ResultsPlotter {
         const exportBtn = container.querySelector('.plot-export-btn');
         exportBtn?.addEventListener('click', () => {
             const plotAreaEl = container.querySelector('.plot-area');
-            if (plotAreaEl && window.Plotly) {
-                window.Plotly.downloadImage(plotAreaEl, {
+            if (plotAreaEl && plotlyFor(plotAreaEl)) {
+                plotlyFor(plotAreaEl).downloadImage(plotAreaEl, {
                     format: 'png',
                     width: 800,
                     height: 400,
@@ -226,7 +233,7 @@ export class ResultsPlotter {
             }
 
             if (!analysis.sweep) return;
-            if (!window.Plotly) return;
+            if (!plotlyFor(this.spicePlotsEl)) return;
 
             if (this._filterVectors(analysis.vectors, probeInfo, wantedSet).length === 0) {
                 const wanted = [...wantedSet].join(', ') || 'none';
@@ -418,15 +425,12 @@ export class ResultsPlotter {
             }
         };
 
-        requestAnimationFrame(() => {
+        onNextFrame(plotArea, () => {
             const rect = plotArea.getBoundingClientRect();
             layout.width = rect.width || 340;
             layout.height = rect.height || 260;
             try {
-                window.Plotly.newPlot(plotArea, traces, layout, {
-                    responsive: true,
-                    modeBarButtonsToRemove: ['pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']
-                });
+                plotlyFor(plotArea).newPlot(plotArea, traces, layout, PLOT_CONFIG);
             } catch (err) {
                 console.error('[AC Plot] Plotly.newPlot error:', err);
             }
@@ -541,14 +545,11 @@ export class ResultsPlotter {
             layout.margin.r = 60;
         }
 
-        requestAnimationFrame(() => {
+        onNextFrame(plotArea, () => {
             const rect = plotArea.getBoundingClientRect();
             layout.width = rect.width || 340;
             layout.height = rect.height || 260;
-            window.Plotly.newPlot(plotArea, traces, layout, {
-                responsive: true,
-                modeBarButtonsToRemove: ['pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']
-            });
+            plotlyFor(plotArea).newPlot(plotArea, traces, layout, PLOT_CONFIG);
         });
 
         const container = plotArea.closest('.plot-container');
@@ -653,7 +654,7 @@ export class ResultsPlotter {
 
             const apply = () => {
                 const plotArea = container.querySelector('.plot-area');
-                if (!plotArea || !window.Plotly) return;
+                if (!plotArea || !plotlyFor(plotArea)) return;
                 const minVal = minInput.value !== '' ? parseFloat(minInput.value) : null;
                 const maxVal = maxInput.value !== '' ? parseFloat(maxInput.value) : null;
                 const update = {};
@@ -663,7 +664,7 @@ export class ResultsPlotter {
                 } else {
                     update[`${axisKey}.autorange`] = true;
                 }
-                window.Plotly.relayout(plotArea, update);
+                plotlyFor(plotArea).relayout(plotArea, update);
             };
 
             minInput.addEventListener('blur', apply);
@@ -743,15 +744,12 @@ export class ResultsPlotter {
             showlegend: false
         };
 
-        requestAnimationFrame(() => {
+        onNextFrame(plotArea, () => {
             const rect = plotArea.getBoundingClientRect();
             layout.width = rect.width || 340;
             layout.height = rect.height || 260;
             try {
-                window.Plotly.newPlot(plotArea, [trace], layout, {
-                    responsive: true,
-                    modeBarButtonsToRemove: ['pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']
-                });
+                plotlyFor(plotArea).newPlot(plotArea, [trace], layout, PLOT_CONFIG);
             } catch (err) {
                 console.error('[X-Y Plot] Plotly.newPlot error:', err);
             }
@@ -775,7 +773,7 @@ export class ResultsPlotter {
      * @returns {{ probes: Array<{label: string, dash: string}>, analyses: Array<{label: string, color: string}> }}
      */
     plotOverlay(group, plotAreaEl, scale = 'db') {
-        if (!group || group.length === 0 || !plotAreaEl || !window.Plotly) return null;
+        if (!group || group.length === 0 || !plotAreaEl || !plotlyFor(plotAreaEl)) return null;
 
         const analysisType = group[0].analysis.type;
 
@@ -870,14 +868,11 @@ export class ResultsPlotter {
             xType: 'log'
         });
 
-        requestAnimationFrame(() => {
+        onNextFrame(plotAreaEl, () => {
             layout.width = plotAreaEl.clientWidth || 680;
             layout.height = plotAreaEl.clientHeight || 500;
             try {
-                window.Plotly.newPlot(plotAreaEl, traces, layout, {
-                    responsive: true,
-                    modeBarButtonsToRemove: ['pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']
-                });
+                plotlyFor(plotAreaEl).newPlot(plotAreaEl, traces, layout, PLOT_CONFIG);
             } catch (err) {
                 console.error('[Overlay AC Plot] Plotly.newPlot error:', err);
             }
@@ -935,14 +930,11 @@ export class ResultsPlotter {
             layout.margin.r = 60;
         }
 
-        requestAnimationFrame(() => {
+        onNextFrame(plotAreaEl, () => {
             layout.width = plotAreaEl.clientWidth || 680;
             layout.height = plotAreaEl.clientHeight || 500;
             try {
-                window.Plotly.newPlot(plotAreaEl, traces, layout, {
-                    responsive: true,
-                    modeBarButtonsToRemove: ['pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d']
-                });
+                plotlyFor(plotAreaEl).newPlot(plotAreaEl, traces, layout, PLOT_CONFIG);
             } catch (err) {
                 console.error('[Overlay Sweep Plot] Plotly.newPlot error:', err);
             }

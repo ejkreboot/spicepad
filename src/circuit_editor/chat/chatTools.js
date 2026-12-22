@@ -208,6 +208,11 @@ export const TOOL_DEFINITIONS = [
         },
     },
     {
+        name: 'show_schematic',
+        description: 'A picture of the whole schematic in the chat, where the user and you both see it. Use it to check the layout (overlapping parts or labels, untidy wires) after building or rearranging, or when the user asks for a picture. For what is connected to what, use get_connectivity instead.',
+        input_schema: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
         name: 'run_in_editor',
         description: 'Press the editor\'s Run button so the user sees results in their Results panel (only probed signals are plotted there). Returns what ran.',
         input_schema: { type: 'object', properties: {}, additionalProperties: false },
@@ -407,6 +412,7 @@ export function describeAttempt(name, input = {}) {
         case 'get_netlist': return 'Reading the netlist';
         case 'run_simulation': return 'Simulating';
         case 'show_plot': return 'Plotting';
+        case 'show_schematic': return 'Drawing the schematic';
         case 'run_in_editor': return 'Running the editor simulation';
         default: return name;
     }
@@ -525,6 +531,20 @@ async function runTool(name, input, api, state) {
                 content: [
                     { type: 'text', text: 'The plot below is now shown to the user in the chat.' },
                     { type: 'image', source: { type: 'base64', media_type: 'image/png', data } },
+                ],
+            };
+        }
+        case 'show_schematic': {
+            const shot = await api.exportSchematic({ scale: 2, maxSize: 1500 });
+            return {
+                result: { __image: shot.image },
+                label: 'Schematic',
+                content: [
+                    { type: 'text', text: 'The schematic below is now shown to the user in the chat.' },
+                    {
+                        type: 'image',
+                        source: { type: 'base64', media_type: 'image/png', data: shot.image.replace(/^data:image\/png;base64,/, '') },
+                    },
                 ],
             };
         }

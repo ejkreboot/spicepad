@@ -79,10 +79,27 @@ import AppLayout from '../layouts/AppLayout.astro';
               <span class="material-symbols-outlined">save</span>
               Save
             </button>
-            <button class="btn btn-secondary" id="export-kicad-btn" title="Export as a zipped KiCad project (schematic and symbol library). Unzip and open the .kicad_pro in KiCad 7 or later, or import the zip into EasyEDA Pro.">
-              <span class="material-symbols-outlined">ios_share</span>
-              Export KiCad
-            </button>
+            <div class="export-menu-wrapper">
+              <button class="btn btn-secondary" id="export-btn" type="button" title="Export the schematic" aria-haspopup="true" aria-expanded="false" aria-controls="export-menu">
+                <span class="material-symbols-outlined">ios_share</span>
+                Export
+                <span class="material-symbols-outlined">arrow_drop_down</span>
+              </button>
+              <div class="export-menu" id="export-menu" hidden>
+                <button type="button" data-schematic-format="png" title="The schematic without grid lines, cropped to its contents">
+                  <span class="material-symbols-outlined">image</span>
+                  PNG image
+                </button>
+                <button type="button" data-schematic-format="pdf" title="The schematic without grid lines, on a page cropped to its contents">
+                  <span class="material-symbols-outlined">picture_as_pdf</span>
+                  PDF
+                </button>
+                <button type="button" id="export-kicad-btn" title="A zipped KiCad project (schematic and symbol library). Unzip and open the .kicad_pro in KiCad 7 or later, or import the zip into EasyEDA Pro.">
+                  <span class="material-symbols-outlined">folder_zip</span>
+                  KiCad project
+                </button>
+              </div>
+            </div>
             <button class="btn btn-secondary" id="netlist-btn" title="View Netlist">
               <span class="material-symbols-outlined">code</span>
               Netlist
@@ -95,6 +112,16 @@ import AppLayout from '../layouts/AppLayout.astro';
               <span class="material-symbols-outlined">fit_screen</span>
             </button>
             <span class="zoom-indicator" id="zoom-indicator">100%</span>
+            <!-- Shown while the results panel is closed or in its own window -->
+            <div class="results-toolbar-actions" id="results-toolbar-actions" hidden>
+              <button type="button" class="btn btn-icon btn-run" id="toolbar-run-btn" title="Run Simulation (⌘↵)" aria-label="Run Simulation">
+                <span class="material-symbols-outlined">play_arrow</span>
+              </button>
+              <button type="button" class="btn btn-secondary" id="results-open-btn" title="Show results">
+                <span class="material-symbols-outlined">show_chart</span>
+                Results
+              </button>
+            </div>
           </div>
                 
           <div class="circuit-canvas-wrapper">
@@ -134,6 +161,13 @@ import AppLayout from '../layouts/AppLayout.astro';
               </button>
               <button class="btn btn-icon btn-cancel" id="sim-cancel-btn" title="Cancel Simulation" disabled>
                 <span class="material-symbols-outlined">cancel</span>
+              </button>
+              <span class="results-actions-divider"></span>
+              <button type="button" class="btn btn-icon" id="results-popout-btn" title="Open results in a separate window">
+                <span class="material-symbols-outlined">open_in_new</span>
+              </button>
+              <button type="button" class="btn btn-icon" id="results-close-btn" title="Close results" aria-label="Close results">
+                <span class="material-symbols-outlined">close</span>
               </button>
             </div>
           </div>

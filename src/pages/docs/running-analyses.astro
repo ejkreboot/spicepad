@@ -40,6 +40,10 @@ import DocsLayout from '../../layouts/DocsLayout.astro';
   <img src="/docs/analysis/analysis_results.png" alt="Results panel showing transient analysis with Pre filter and Post filter traces" class="docs-img">
   <p>In this example the Pre filter trace (green) swings ±1 V around the 5 V DC bias, while the Post filter trace (orange) shows the RC network attenuating the 1 kHz signal — the expected behaviour of a low-pass filter.</p>
 
+  <h2>Closing or moving the Results panel</h2>
+  <p>Click the <strong>×</strong> in the Results header to close the panel and give the schematic more room. <strong>Run</strong> and <strong>Results</strong> buttons then appear in the circuit toolbar, and either one brings the panel back.</p>
+  <p>The button next to it opens the results in a separate window, for example on a second monitor. Close that window to return the panel to the editor. If nothing opens, allow pop-ups for SpicePad in your browser.</p>
+
   <h2>Axis controls</h2>
   <p>Below the plot, the <strong>Voltage (V)</strong> min/max fields let you manually set the Y-axis range. Click <strong>Auto</strong> to reset to automatic scaling. For transient plots you can also switch between <strong>Standard</strong> (voltage vs time) and <strong>X-Y</strong> mode to plot two probes against each other.</p>
 </DocsLayout>

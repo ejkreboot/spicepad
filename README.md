@@ -13,7 +13,8 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 - **Copy/Paste**: Copy, cut, paste and duplicate parts, subcircuits, wires, labels and probes
 - **Auto-Save**: Automatic local storage backup of your work
 - **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them; wires too short to see are ringed. Stray wire under 1 px long is removed automatically, with a status-bar note. Export warns first if any exist.
-- **KiCad Export**: Export the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
+- **Image and PDF Export**: **Export → PNG image** or **PDF** saves the schematic without grid lines, selection or cursor, cropped to its contents. The PDF page is the size of the drawing and holds a high-resolution image, so its text can't be selected.
+- **KiCad Export**: **Export → KiCad project** saves the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
 
 ### Simulation Capabilities
 - **DC Sweep Analysis**: Sweep voltage/current sources and plot results
@@ -25,6 +26,7 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 ### Results Visualization
 - **Interactive Plots**: Powered by Plotly.js for professional-quality charts
 - **Resizable Panel**: Drag the resize handle to adjust plot size
+- **Closable Panel**: Close the results to give the schematic their space, or open them in a separate window
 - **Multiple Plot Types**: Time-domain, frequency-domain, and X-Y plots
 - **Export Options**: Download plots as images
 
@@ -96,6 +98,12 @@ The built files will be in the `dist/` directory.
 
 Hover between the circuit canvas and the Results panel to reveal the resize handle (vertical dots). Click and drag left or right to adjust the panel width.
 
+### Closing or Popping Out the Results Panel
+
+The **×** in the Results header closes the panel. Run and **Results** buttons then appear in the circuit toolbar; either one, or ⌘↵, brings the panel back. The choice is remembered on reload.
+
+The button beside it opens the results in their own window, which keeps working with the editor: Run, Compare, zoom and ⌘↵ all work there. Close that window, or press its dock button, to put the panel back. If nothing opens, allow pop-ups for the site. Reloading or leaving the editor closes the window. Code: [`ResultsPanel.js`](src/circuit_editor/ResultsPanel.js).
+
 ## Chat with Claude
 
 The circuit editor has a chat pane (the **Claude** button in the header, or ⌘. / Ctrl+.) where you can ask Claude to build, change, simulate and explain circuits. Claude works through the same operations as the [Automation API](#automation-api-windowspicepad) (placing parts, drawing wires, setting directives, running simulations, plotting), and you watch the schematic change as it works. Code: [`src/circuit_editor/chat/`](src/circuit_editor/chat/).
@@ -104,7 +112,7 @@ The circuit editor has a chat pane (the **Claude** button in the header, or ⌘.
 - **Choice of model.** Pick Claude Opus 5.6, Sonnet 5.6 or Haiku 5.5 in the menu under the message box (or in Settings). You can switch between messages in the same chat; the menu is locked while Claude is replying. The list is `MODELS` in `chatStore.js`.
 - **One undo step per reply.** While Claude works, the schematic is locked (Stop is on the banner and in the chat). Everything a reply changed is a single undo step (⌘Z), and the reply's summary in the chat has a **Revert** button.
 - **Stays in sync.** If you edit or revert between messages, the next message tells Claude so it re-reads the circuit.
-- **What Claude can do.** A fixed set of tools (`chatTools.js`): read the circuit, list part types, add/delete parts and subcircuits, set values, add/delete wires, check connectivity, set the simulation directives, run a background simulation (statistics and `meas` results), show a plot in the chat (Claude sees it too), and press the editor's Run button. There is deliberately no "run JavaScript" tool.
+- **What Claude can do.** A fixed set of tools (`chatTools.js`): read the circuit, list part types, add/delete parts and subcircuits, set values, add/delete wires, check connectivity, set the simulation directives, run a background simulation (statistics and `meas` results), show a plot or a picture of the schematic in the chat (Claude sees it too), and press the editor's Run button. There is deliberately no "run JavaScript" tool.
 - **Cost.** The pane footer shows the conversation size and an estimated cost for the chat; long chats re-send the whole conversation each turn, so start a new chat for unrelated work. Prompt caching keeps repeat context cheap.
 - The conversation is saved in IndexedDB and restored on reload. **New chat** clears it (the circuit is untouched).
 
@@ -135,6 +143,7 @@ r.analyses[0].vectors.map(v => [v.name, v.stats])
 | `plotImage(result, opts)` | Draw one analysis of a `run()` result as an image styled like the editor's plots. See below. |
 | `capturePlots(opts)` | Images of the plots the editor is showing: Run-button results and the Compare view, if it is open. Operating-point tables are skipped. Returns `[{ id, title, format, width, height, image }]`. |
 | `showImages(images)` / `hideImages()` | Show images (from `plotImage`/`capturePlots`, or data URLs) in a full-page overlay so a browser screenshot can see them. Click the overlay to close it. |
+| `exportSchematic(opts)` | The schematic as a PNG, JPEG, WebP or PDF, without grid lines. See below. |
 | `saveCircuit()` / `loadCircuit(json)` | Serialize the circuit (same JSON as the Save button) or replace it from an object or string. Each subcircuit's `.subckt` text is stored once in a top-level `subcircuits` table and parts point at it by `definitionRef`; files without the table still load. Loading clears undo history. |
 
 `run()` options:
@@ -162,6 +171,27 @@ spicepad.hideImages()
 `plotImage(result, opts)` options: `analysis` (index into `result.analyses`, default 0), `signals` (vector names to draw, default all in the analysis), `scale` (`'db'`, `'v'` or `'phase'` for AC; default `'db'`), `title`. Both `plotImage` and `capturePlots` take `format` (`'png'`, `'svg'`, `'jpeg'`, `'webp'`; default PNG), `width`/`height` (default 800×400) and `show` (also open the overlay). `plotImage` uses the arrays in the result, so pass a larger `maxPoints` to `run()` for finer detail. It throws for analyses without a sweep, such as `op`.
 
 Images come back as data URLs, which are large (around 50–100 KB). An agent that only needs to look at a plot should use `show: true` and take a screenshot, and return something small from the call, such as `(await spicepad.capturePlots({ show: true })).length`, so the data URL does not end up in its tool output.
+
+### Exporting the schematic
+
+```js
+const shot = await spicepad.exportSchematic()                       // shot.image is a PNG data URL
+await spicepad.exportSchematic({ format: 'pdf', download: 'rc-filter.pdf' })
+(await spicepad.exportSchematic({ maxSize: 1200, show: true })).width   // look at it in a screenshot
+```
+
+Draws the whole schematic, whatever the editor's zoom, cropped to its contents and without the grid, selection, cursor or red unconnected-pin marks. Options:
+
+- `format` – `'png'` (default), `'jpeg'`, `'webp'` or `'pdf'` (one page the size of the drawing, holding a lossless image).
+- `scale` – pixels per schematic unit, default 4 (100% zoom on screen is 1). Reduced for schematics too large for a browser canvas.
+- `maxSize` – cap on the longer side, in pixels.
+- `padding` – margin in schematic units, default 20.
+- `background` – a CSS color, default white, or `'transparent'` (PNG and WebP only).
+- `probes` – `false` leaves the probes out.
+- `download` – `true` or a file name also saves it as a file.
+- `show` – also open it in the overlay.
+
+Returns `{ format, width, height, scale, image }`, with the data URL in `pdf` instead of `image` for a PDF. Throws if the schematic is empty.
 
 ### Building circuits
 
@@ -259,6 +289,8 @@ spicepad/
 │   │   ├── NetlistGenerator.js
 │   │   ├── SelectionManager.js
 │   │   ├── UndoManager.js
+│   │   ├── ResultsPanel.js   # docked, closed or in its own window
+│   │   ├── SchematicExporter.js  # PNG/PDF of the schematic
 │   │   ├── AutomationApi.js  # window.spicepad scripting API
 │   │   └── SchematicApi.js   # its part/wire/connectivity calls
 │   ├── symbol_editor/      # Symbol/component editor

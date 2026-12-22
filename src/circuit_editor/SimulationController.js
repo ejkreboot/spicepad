@@ -5,8 +5,11 @@
  * status/progress display, debug console, and orchestrates job execution.
  */
 
+import { plotlyFor, windowOf } from './plotWindow.js';
+
 export class SimulationController {
-    constructor({ netlistGenerator, simulationRuntime, probeManager, resultsPlotter, onSave }) {
+    constructor({ netlistGenerator, simulationRuntime, probeManager, resultsPlotter, onSave, onRunStart }) {
+        this.onRunStart = onRunStart; // () => void - the Run button or its shortcut was used
         this.netlistGenerator = netlistGenerator;
         this.simulationRuntime = simulationRuntime;
         this.probeManager = probeManager;
@@ -256,12 +259,13 @@ export class SimulationController {
     async runSimulation() {
         if (!this.spiceRunBtn || !this.spiceStatusEl) return;
         if (this._isSimulationRunning) return;
+        this.onRunStart?.();
 
         const probeCount = this.probeManager?.probes?.length ?? 0;
         if (probeCount === 0) {
             const message = 'Place at least one probe before running the simulation.';
             this._setRunStatus('error', message);
-            alert(message);
+            windowOf(this.spiceStatusEl).alert(message);
             return;
         }
 
@@ -422,10 +426,12 @@ export class SimulationController {
     // ==================== Compare Analyses ====================
 
     setupCompareModal() {
-        const compareBtn = document.getElementById('compare-analyses-btn');
-        compareBtn?.addEventListener('click', () => this._showCompareModal());
+        // Held by reference: with the results in their own window, these are in its document
+        this._compareBtn = document.getElementById('compare-analyses-btn');
+        this._compareBtn?.addEventListener('click', () => this._showCompareModal());
 
         const modal = document.getElementById('compare-modal');
+        this._compareModal = modal;
         if (!modal) return;
 
         const closeBtn = modal.querySelector('.modal-close');
@@ -436,12 +442,10 @@ export class SimulationController {
         });
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && this._compareModalOpen) {
-                this._closeCompareModal();
-            }
+            if (e.key === 'Escape') this.closeCompareModal();
         });
 
-        const groupSelect = document.getElementById('compare-group-select');
+        const groupSelect = this._compareModal?.querySelector('#compare-group-select');
         groupSelect?.addEventListener('change', () => {
             const idx = parseInt(groupSelect.value);
             if (Number.isFinite(idx) && this._mergeableGroups[idx]) {
@@ -449,7 +453,7 @@ export class SimulationController {
             }
         });
 
-        const scaleButtons = document.querySelectorAll('#compare-scale-toggle .scale-btn');
+        const scaleButtons = modal.querySelectorAll('#compare-scale-toggle .scale-btn');
         scaleButtons.forEach(btn => {
             btn.addEventListener('click', () => {
                 scaleButtons.forEach(b => b.classList.remove('active'));
@@ -685,7 +689,7 @@ export class SimulationController {
     }
 
     _updateCompareButton() {
-        const btn = document.getElementById('compare-analyses-btn');
+        const btn = this._compareBtn;
         if (!btn) return;
         btn.disabled = this._mergeableGroups.length === 0;
     }
@@ -693,7 +697,7 @@ export class SimulationController {
     _showCompareModal() {
         if (this._mergeableGroups.length === 0) return;
 
-        const modal = document.getElementById('compare-modal');
+        const modal = this._compareModal;
         if (!modal) return;
 
         modal.classList.add('is-open');
@@ -701,7 +705,7 @@ export class SimulationController {
         this._compareModalOpen = true;
 
         // Populate group selector
-        const groupSelect = document.getElementById('compare-group-select');
+        const groupSelect = this._compareModal?.querySelector('#compare-group-select');
         if (groupSelect) {
             groupSelect.innerHTML = '';
             this._mergeableGroups.forEach((group, i) => {
@@ -718,13 +722,17 @@ export class SimulationController {
         this._renderCompareGroup(0);
     }
 
+    closeCompareModal() {
+        if (this._compareModalOpen) this._closeCompareModal();
+    }
+
     _closeCompareModal() {
-        const modal = document.getElementById('compare-modal');
+        const modal = this._compareModal;
         if (!modal) return;
 
-        const plotArea = document.getElementById('compare-plot-area');
-        if (plotArea && window.Plotly) {
-            try { window.Plotly.purge(plotArea); } catch (_) {}
+        const plotArea = this._compareModal?.querySelector('#compare-plot-area');
+        if (plotArea && plotlyFor(plotArea)) {
+            try { plotlyFor(plotArea).purge(plotArea); } catch (_) {}
         }
 
         modal.classList.remove('is-open');
@@ -736,18 +744,18 @@ export class SimulationController {
         const group = this._mergeableGroups[groupIndex];
         if (!group) return;
 
-        const plotArea = document.getElementById('compare-plot-area');
+        const plotArea = this._compareModal?.querySelector('#compare-plot-area');
         if (!plotArea) return;
 
         // Show/hide AC scale toggle
-        const scaleToggle = document.getElementById('compare-scale-toggle');
+        const scaleToggle = this._compareModal?.querySelector('#compare-scale-toggle');
         if (scaleToggle) {
             scaleToggle.style.display = group[0].type === 'ac' ? '' : 'none';
         }
 
         // Determine scale from active button if not provided
         if (!scale && group[0].type === 'ac') {
-            const activeBtn = document.querySelector('#compare-scale-toggle .scale-btn.active');
+            const activeBtn = this._compareModal.querySelector('#compare-scale-toggle .scale-btn.active');
             scale = activeBtn?.dataset.scale || 'db';
         }
 
@@ -759,15 +767,15 @@ export class SimulationController {
         const checkedAnalyses = new Set(meta.analyses.map((_, i) => i));
 
         const updateVisibility = () => {
-            if (!window.Plotly) return;
+            if (!plotlyFor(plotArea)) return;
             const visibility = meta.traceMap.map(t =>
                 checkedProbes.has(t.probeLabel) && checkedAnalyses.has(t.analysisIndex)
             );
-            window.Plotly.restyle(plotArea, { visible: visibility });
+            plotlyFor(plotArea).restyle(plotArea, { visible: visibility });
         };
 
         // Build custom probe legend with checkboxes
-        const legendEl = document.getElementById('compare-probe-legend');
+        const legendEl = this._compareModal?.querySelector('#compare-probe-legend');
         if (legendEl) {
             legendEl.innerHTML = '';
             meta.probes.forEach(probe => {
@@ -793,7 +801,7 @@ export class SimulationController {
         }
 
         // Build color-coded analysis blocks with checkboxes
-        const blocksEl = document.getElementById('compare-analysis-blocks');
+        const blocksEl = this._compareModal?.querySelector('#compare-analysis-blocks');
         if (blocksEl) {
             blocksEl.innerHTML = '';
             meta.analyses.forEach((a, i) => {
