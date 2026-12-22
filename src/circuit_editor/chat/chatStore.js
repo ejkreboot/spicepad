@@ -13,10 +13,16 @@ const SETTINGS_NAME = 'spicepad_chat_settings';
 const CONVERSATION_KEY = 'conversation';
 
 export const MODELS = [
-    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'Most capable', price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }, fallbacks: true },
-    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: 'Faster, about half the cost', price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, fallbacks: true },
+    { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', note: 'Most capable', price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }, fallbacks: true },
+    { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', note: 'Faster, about half the cost', price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, fallbacks: true },
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: 'Fastest, cheapest; weaker at layout', price: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }, fallbacks: false },
 ];
+
+// Saved choices from earlier versions move to the same tier, not to the default model
+const REPLACED_MODELS = {
+    'claude-opus-5-5': 'claude-opus-5-6',
+    'claude-sonnet-5-5': 'claude-sonnet-5-6',
+};
 
 export const EFFORTS = [
     { id: 'low', label: 'Low (quick answers)' },
@@ -73,6 +79,7 @@ export function loadSettings() {
     try {
         const saved = JSON.parse(localStorage.getItem(SETTINGS_NAME) || '{}');
         const settings = { ...DEFAULT_SETTINGS, ...saved };
+        settings.model = REPLACED_MODELS[settings.model] ?? settings.model;
         if (!MODELS.some((m) => m.id === settings.model)) settings.model = DEFAULT_SETTINGS.model;
         if (!EFFORTS.some((e) => e.id === settings.effort)) settings.effort = DEFAULT_SETTINGS.effort;
         return settings;

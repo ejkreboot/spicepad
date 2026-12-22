@@ -160,13 +160,18 @@ class ChatPane {
         if (consoleLink) consoleLink.href = KEY_CONSOLE_URL;
 
         // Settings
-        const modelSelect = $('chat-model-select');
         const effortSelect = $('chat-effort-select');
-        if (modelSelect) {
-            modelSelect.innerHTML = '';
-            for (const m of MODELS) modelSelect.append(new Option(`${m.label} — ${m.note}`, m.id));
-            modelSelect.value = this.settings.model;
-            modelSelect.addEventListener('change', () => this._updateSettings({ model: modelSelect.value }));
+        // The model can be picked in Settings or, with short names, under the message box
+        this.modelSelects = [$('chat-model-select'), $('chat-model-quick')].filter(Boolean);
+        for (const select of this.modelSelects) {
+            const quick = select.id === 'chat-model-quick';
+            select.replaceChildren(...MODELS.map((m) => {
+                const option = new Option(quick ? m.label.replace(/^Claude /, '') : `${m.label} — ${m.note}`, m.id);
+                option.title = m.note;
+                return option;
+            }));
+            select.value = this.settings.model;
+            select.addEventListener('change', () => this._updateSettings({ model: select.value }));
         }
         if (effortSelect) {
             effortSelect.innerHTML = '';
@@ -237,6 +242,7 @@ class ChatPane {
     _updateSettings(patch) {
         Object.assign(this.settings, patch);
         saveSettings(this.settings);
+        for (const select of this.modelSelects ?? []) select.value = this.settings.model;
         this._updateMeta();
     }
 
@@ -272,7 +278,6 @@ class ChatPane {
             if (this.isOpen()) requestAnimationFrame(() => input.focus());
         }
         if (view === 'settings') {
-            $('chat-model-select').value = this.settings.model;
             $('chat-effort-select').value = this.settings.effort;
             $('chat-key-status').textContent = this.apiKey
                 ? `${maskKey(this.apiKey)} — ${isKeyRemembered() ? 'remembered on this device' : 'kept for this tab only'}`
@@ -541,6 +546,8 @@ class ChatPane {
         this._setLockText('Claude is working on the circuit…');
         this.sendBtn.hidden = busy;
         this.stopBtn.hidden = !busy;
+        // A turn runs on one model from start to finish, and its cost is tracked at that model's price
+        for (const select of this.modelSelects) select.disabled = busy;
         this.log.setAttribute('aria-busy', String(busy));
         this.pane.classList.toggle('is-busy', busy);
         this.toggleBtn?.classList.toggle('is-busy', busy);
@@ -577,8 +584,9 @@ class ChatPane {
                 item = { kind: 'tool', id: block.id, name: block.name, status: 'pending', label: `${describeAttempt(block.name)}…` };
             }
             if (item) {
-                this._showWorking(false);
                 this._pushItem(item);
+                // Thinking summaries arrive only once the thinking is done, so keep the dots going meanwhile
+                this._showWorking(item.kind === 'thinking');
                 this.live.blocks.set(e.index, { item });
             }
         } else if (e.type === 'content_block_delta') {
@@ -660,8 +668,7 @@ class ChatPane {
 
     _updateMeta() {
         if (!this.meta) return;
-        const model = modelInfo(this.settings.model);
-        const parts = [model.label.replace(/^Claude /, '')];
+        const parts = [];
         if (this.usage.context) parts.push(`${fmtTokens(this.usage.context)} context`);
         if (this.usage.cost) parts.push(`≈ $${this.usage.cost < 0.01 ? this.usage.cost.toFixed(3) : this.usage.cost.toFixed(2)}`);
         this.meta.textContent = parts.join(' · ');
@@ -669,7 +676,7 @@ class ChatPane {
         this.meta.classList.toggle('is-warning', long);
         this.meta.title = long
             ? 'This chat is long: each message re-sends the whole conversation, so it costs more and is slower. Start a new chat for unrelated work.'
-            : 'Model, conversation size, and an estimate of what this chat has cost on your Anthropic account.';
+            : 'Conversation size, and an estimate of what this chat has cost on your Anthropic account.';
     }
 
     // ================================================================ transcript rendering
