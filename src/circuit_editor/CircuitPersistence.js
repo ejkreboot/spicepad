@@ -6,13 +6,15 @@
 import { Component } from './Component.js';
 import { migrateLegacyCircuit } from '../common/legacySymbolMigration.js';
 import { exportKicadProject } from './KicadExporter.js';
+import { exportEasyEdaProject } from './EasyEdaExporter.js';
 import { createZip } from '../common/zip.js';
 import { compactSubcircuits, expandSubcircuits } from './SubcircuitTable.js';
 
 export class CircuitPersistence {
-    constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge, confirmBeforeExport }) {
+    constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge, confirmBeforeExport, setStatus }) {
         // Optional async check before an export (e.g. stray wires); resolves false to stop
         this.confirmBeforeExport = confirmBeforeExport;
+        this.setStatus = setStatus;
         this.componentManager = componentManager;
         this.wireGraph = wireGraph;
         this.probeManager = probeManager;
@@ -36,11 +38,15 @@ export class CircuitPersistence {
         loadBtn?.addEventListener('click', () => fileInput?.click());
         fileInput?.addEventListener('change', (e) => this.loadFromFile(e, onCountersRestored));
 
-        document.getElementById('export-kicad-btn')?.addEventListener('click', async () => {
-            if (this.confirmBeforeExport && !(await this.confirmBeforeExport())) return;
-            const { componentCounter, designatorCounters } = getCounters();
-            this.exportKicad(componentCounter, designatorCounters);
-        });
+        const onExport = (buttonId, exportProject) => {
+            document.getElementById(buttonId)?.addEventListener('click', async () => {
+                if (this.confirmBeforeExport && !(await this.confirmBeforeExport())) return;
+                const { componentCounter, designatorCounters } = getCounters();
+                exportProject(componentCounter, designatorCounters);
+            });
+        };
+        onExport('export-kicad-btn', (...counters) => this.exportKicad(...counters));
+        onExport('export-easyeda-btn', (...counters) => this.exportEasyEda(...counters));
     }
 
     serialize(componentCounter, designatorCounters) {
@@ -199,11 +205,30 @@ export class CircuitPersistence {
      */
     async exportKicad(componentCounter, designatorCounters) {
         const data = this.serialize(componentCounter, designatorCounters);
+        await this._saveProjectZip('KiCad', (title) => exportKicadProject(data, { title }));
+    }
+
+    /**
+     * Save the circuit as a zipped EasyEDA Pro folder project. EasyEDA opens the
+     * .eprj3 once the zip is unpacked.
+     */
+    async exportEasyEda(componentCounter, designatorCounters) {
+        const data = this.serialize(componentCounter, designatorCounters);
+        const saved = await this._saveProjectZip('EasyEDA Pro', (title) => exportEasyEdaProject(data, { title }));
+        if (saved) this.setStatus?.([`Exported ${saved.name}`, ...saved.project.warnings].join('. '));
+    }
+
+    /**
+     * Ask where to save, then write a project as a zip holding one folder named after it.
+     * @param {string} kind - Shown to the user
+     * @param {(title: string) => { projectName: string, files: Array<{ name: string, content: string }> }} exportProject
+     * @returns {Promise<null | { name: string, project: Object }>} null if cancelled
+     */
+    async _saveProjectZip(kind, exportProject) {
+        let project;
         const build = (fileName) => {
-            const { projectName, files } = exportKicadProject(data, {
-                title: fileName.replace(/\.zip$/i, '') || 'circuit'
-            });
-            return createZip(files.map(f => ({ name: `${projectName}/${f.name}`, content: f.content })));
+            project = exportProject(fileName.replace(/\.zip$/i, '') || 'circuit');
+            return createZip(project.files.map(f => ({ name: `${project.projectName}/${f.name}`, content: f.content })));
         };
         const suggestedName = 'circuit.zip';
 
@@ -211,20 +236,20 @@ export class CircuitPersistence {
             try {
                 const handle = await window.showSaveFilePicker({
                     suggestedName,
-                    types: [{ description: 'KiCad project (zip)', accept: { 'application/zip': ['.zip'] } }]
+                    types: [{ description: `${kind} project (zip)`, accept: { 'application/zip': ['.zip'] } }]
                 });
                 const writable = await handle.createWritable();
                 await writable.write(build(handle.name));
                 await writable.close();
-                return;
+                return { name: handle.name, project };
             } catch (e) {
-                if (e.name === 'AbortError') return;
-                console.error('KiCad export via file picker failed, falling back to download:', e);
+                if (e.name === 'AbortError') return null;
+                console.error(`${kind} export via file picker failed, falling back to download:`, e);
             }
         }
 
-        let name = window.prompt('Export KiCad project as:', suggestedName);
-        if (!name) return;
+        let name = window.prompt(`Export ${kind} project as:`, suggestedName);
+        if (!name) return null;
         if (!/\.zip$/i.test(name)) name += '.zip';
         const blob = new Blob([build(name)], { type: 'application/zip' });
         const url = URL.createObjectURL(blob);
@@ -233,6 +258,7 @@ export class CircuitPersistence {
         a.download = name;
         a.click();
         URL.revokeObjectURL(url);
+        return { name, project };
     }
 
     loadFromFile(event, onCountersRestored) {

@@ -15,7 +15,8 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 - **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them; wires too short to see are ringed. Stray wire under 1 px long is removed automatically, with a status-bar note. Export warns first if any exist.
 - **Image and PDF Export**: **Export → PNG image** or **PDF** saves the schematic without grid lines, selection or cursor, cropped to its contents. The PDF page is the size of the drawing and holds a high-resolution image, so its text can't be selected.
 - **KiCad Export**: **Export → KiCad project** saves the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
-- **JLCPCB Parts**: The **Parts** button matches components to real JLCPCB parts. **Export → BOM for JLCPCB** lists them for assembly, and the KiCad export carries the part numbers and footprints. See [Choosing JLCPCB parts](#choosing-jlcpcb-parts).
+- **EasyEDA Pro Export**: **Export → EasyEDA Pro project** saves the schematic as a zipped `.eprj3` folder project for the EasyEDA Pro desktop app, 4.1 or later. Unzip it and open the `.eprj3`. Net flags and grounds arrive as real EasyEDA net flags, and parts chosen in the Parts window as LCSC devices. It has no footprints: assign them in EasyEDA before laying out a board. A net carrying several flag names gets one of them, since EasyEDA allows only one.
+- **JLCPCB Parts**: The **Parts** button matches components to real JLCPCB parts. **Export → BOM for JLCPCB** lists them for assembly, the KiCad export carries the part numbers and footprints, and the EasyEDA Pro export the part numbers. See [Choosing JLCPCB parts](#choosing-jlcpcb-parts).
 
 ### Simulation Capabilities
 - **DC Sweep Analysis**: Sweep voltage/current sources and plot results
@@ -113,7 +114,7 @@ The button beside it opens the results in their own window, which keeps working 
 - **Order of suggestions**: well-stocked or unknown stock first, then Basic, Preferred and Extended, then price.
 - **Values are read as SPICE reads them**: `1M` is 1 mΩ (use `1Meg`), and `4k7` is not understood.
 - **Changing a value or model** after choosing a part cancels the choice; changing it back restores it.
-- **Footprints**: the KiCad export fills in the footprint, and renumbers the symbol's pins to its pads, only where the numbering is known: chip resistors, capacitors and LEDs, common diode packages, and the MMBT3904/3906/2222A/2907A. The window says so for any other part; set those in KiCad.
+- **Footprints**: the KiCad export fills in the footprint, and renumbers the symbol's pins to its pads, only where the numbering is known: chip resistors, capacitors and LEDs, common diode packages, and the MMBT3904/3906/2222A/2907A. The window says so for any other part; set those in KiCad. The EasyEDA Pro export renumbers pins the same way but leaves the footprint empty.
 - **Placement file**: JLCPCB assembly also needs component positions, which come from the PCB layout in KiCad or EasyEDA.
 
 Searches go to [jlcsearch](https://docs.tscircuit.com/web-apis/jlcsearch-api), an independent index of JLCPCB's catalog, and send only values and search text. Its stock and prices can be out of date, so check them on JLCPCB before ordering. Code: [`src/circuit_editor/parts`](src/circuit_editor/parts).

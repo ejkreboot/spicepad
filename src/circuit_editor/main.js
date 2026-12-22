@@ -189,7 +189,8 @@ class CircuitEditorApp {
                 if (ta) ta.value = text;
             },
             onUpdateSimBadge: () => this.simulationController.updateSimulationBadge(),
-            confirmBeforeExport: () => this.strayWireChecker.confirmBefore('Export')
+            confirmBeforeExport: () => this.strayWireChecker.confirmBefore('Export'),
+            setStatus: (message) => this._setStatus(message)
         });
 
         this.keyboardHandler = new KeyboardHandler(this);

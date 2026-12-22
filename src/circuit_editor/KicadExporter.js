@@ -38,7 +38,7 @@ const FORMAT_VERSION = 20230121;   // KiCad 7; KiCad 8, 9 and 10 open it too
 const LIBRARY_FORMAT_VERSION = 20220914; // KiCad 7 symbol library
 
 // Landscape sizes in mm, smallest first
-const PAPER_SIZES = [
+export const PAPER_SIZES = [
     ['A4', 297, 210],
     ['A3', 420, 297],
     ['A2', 594, 420],
@@ -846,18 +846,18 @@ function sampleArc(x1, y1, rx, ry, phi, largeArc, sweep, x2, y2) {
 
 // ==================== Component helpers ====================
 
-function classify(comp) {
+export function classify(comp) {
     const meta = comp.meta || {};
     if (meta.isNetFlag || meta.definition?.isNetFlag) return 'netflag';
     if (meta.isGround || meta.definition?.isGround) return 'ground';
     return 'part';
 }
 
-function netFlagName(comp) {
+export function netFlagName(comp) {
     return String(comp.meta?.designatorText || comp.meta?.definition?.designator?.prefix || 'NET');
 }
 
-function resolveValue(comp) {
+export function resolveValue(comp) {
     const meta = comp.meta || {};
     const def = meta.definition || {};
     const valueText = meta.valueText;
@@ -879,7 +879,7 @@ function resolveValue(comp) {
 }
 
 /** Same placement as ComponentManager._getLabelPosition, in world coordinates. */
-function labelPosition(comp, labelType, w, h, rotation) {
+export function labelPosition(comp, labelType, w, h, rotation) {
     const labels = comp.meta?.labels;
     const labelIndex = (rotation === 90 || rotation === 270) ? 1 : 0;
     let pos = comp.meta?.labelOverrides?.[labelType]?.[labelIndex] ?? labels?.[labelType]?.[labelIndex];
@@ -899,13 +899,13 @@ function labelPosition(comp, labelType, w, h, rotation) {
 }
 
 /** Same as Component.getPinWorldPosition. */
-function pinWorldPosition(comp, pin, w, h, rotation) {
+export function pinWorldPosition(comp, pin, w, h, rotation) {
     const r = rotateCW({ x: num(pin.offset?.x) - w / 2, y: num(pin.offset?.y) - h / 2 }, rotation);
     return { x: num(comp.x) + w / 2 + r.x, y: num(comp.y) + h / 2 + r.y };
 }
 
 /** Rotate clockwise on screen (y down), by a multiple of 90 degrees. */
-function rotateCW(p, rotation) {
+export function rotateCW(p, rotation) {
     switch (rotation) {
         case 90: return { x: -p.y, y: p.x };
         case 180: return { x: -p.x, y: -p.y };
@@ -914,12 +914,12 @@ function rotateCW(p, rotation) {
     }
 }
 
-function normalizeRotation(r) {
+export function normalizeRotation(r) {
     const n = ((Math.round(num(r) / 90) * 90) % 360 + 360) % 360;
     return n;
 }
 
-function spiceDirectiveText(simulation) {
+export function spiceDirectiveText(simulation) {
     if (!simulation) return '';
     const text = Array.isArray(simulation)
         ? simulation.map(d => (d?.text ?? d)).join('\n')
@@ -972,7 +972,7 @@ function toIUPoint(p) {
 }
 
 /** IU -> mm string with at most 4 decimals */
-function localDate(d) {
+export function localDate(d) {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -1010,7 +1010,7 @@ function parseAttributes(s) {
     return attrs;
 }
 
-function num(v, fallback = 0) {
+export function num(v, fallback = 0) {
     const n = Number(v);
     return Number.isFinite(n) ? n : fallback;
 }
@@ -1020,7 +1020,7 @@ function sanitizeLibName(name) {
     return cleaned || 'Part';
 }
 
-function sanitizeProjectName(name) {
+export function sanitizeProjectName(name) {
     return String(name).replace(/\.(kicad_sch|zip)$/i, '').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'circuit';
 }
 
