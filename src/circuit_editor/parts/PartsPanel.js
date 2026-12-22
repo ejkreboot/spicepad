@@ -332,7 +332,7 @@ export class PartsPanel {
                 facts.length ? el('span', { className: 'parts-facts', textContent: facts.join(' · ') }) : null),
             part.description ? el('small', { textContent: part.description }) : null,
             part.note ? el('small', { className: 'parts-note', textContent: part.note }) : null,
-            placeable ? null : el('small', { className: 'parts-note', textContent: 'Footprint and pin numbers not known: set them in KiCad' }));
+            placeable ? null : el('small', { className: 'parts-note', textContent: 'Footprint and pin numbers not known: set them in KiCad or EasyEDA' }));
     }
 
     _renderChooser(group, suggestion) {

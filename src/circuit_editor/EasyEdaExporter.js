@@ -2,7 +2,7 @@
  * EasyEdaExporter - Converts a serialized SpicePad circuit (CircuitPersistence.serialize())
  * into an EasyEDA Pro folder project (.eprj3, client 4.1 or later).
  *
- * Schematic only: every symbol and device is embedded in the sheet, but no footprints.
+ * Schematic only. Every symbol, device and footprint it uses is embedded in the sheet.
  * Format: https://github.com/easyeda/easyeda-eprj3-format and .../easyeda-format-skill
  *
  * Mapping:
@@ -10,7 +10,8 @@
  *    as in the KiCad export; y points up, with the sheet's top left corner at 0,0
  *  - parts become a symbol, a device (value, BOM data) and a placed component
  *  - a part chosen in the Parts window makes its device an LCSC one (Supplier Part and
- *    so on), with the pins renumbered to its pads where that numbering is certain
+ *    so on). Where its pad numbering is certain it also gets a footprint, and the pins
+ *    are renumbered to the pads; other parts have none, and a warning lists them
  *  - simulation sources stay out of the BOM and the PCB
  *  - net flags and grounds become EasyEDA net flags, one symbol per net name
  *  - connected wire segments become one wire, carrying its net's name if it has one
@@ -22,6 +23,7 @@ import {
     pinWorldPosition, resolveValue, rotateCW, sanitizeProjectName, spiceDirectiveText, svgToShapes
 } from './KicadExporter.js';
 import { assignedPart, footprintFor, partSpec } from './parts/partMatching.js';
+import { landFor, writeFootprint } from './parts/easyEdaFootprints.js';
 
 const SCALE = 0.5;                 // EasyEDA units (0.01 inch) per SpicePad unit
 const GRID = 5;                    // 50 mil
@@ -245,6 +247,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     // ---------- Symbols and devices ----------
     const symbols = new Map();
     const devices = new Map();
+    const footprints = new Map();
     const takenTitles = new Set();
     const uniqueTitle = (base) => {
         let title = base;
@@ -265,9 +268,17 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
 
     const bbox = new Bounds();
     const placed = [];
+    const noFootprint = [];
     for (const { comp, w, h, rotation, at, pins } of parts) {
         const def = comp.meta?.definition || {};
-        const pads = footprintFor(comp)?.pads || null;
+        const known = footprintFor(comp);
+        const pads = known?.pads || null;
+        const land = landFor(known?.footprint);
+        const footprint = land && cached(footprints, land.title, () => {
+            const doc = newDoc('FOOTPRINT', id());
+            writeFootprint(doc, land, id);
+            return { doc, title: land.title };
+        });
         const name = String(def.name || comp.name || comp.meta?.definitionId || 'Part');
         const prefix = String(def.designator?.prefix || 'U');
         const svg = comp.meta?.svg ?? def.svg ?? null;
@@ -281,7 +292,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         const value = text === '~' ? '' : text;
         const attributes = {
             Symbol: symbol.doc.uuid,
-            Footprint: '',
+            Footprint: footprint?.doc.uuid || '',
             Name: part?.mpn || symbol.title,
             Description: String(part?.description || def.description || ''),
             Designator: `${prefix}?`,
@@ -303,7 +314,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
             return p ? scaled(p) : null;
         };
         const item = {
-            symbol, device, at, rotation: (360 - rotation) % 360,
+            symbol, device, footprint, isSource, at, rotation: (360 - rotation) % 360,
             name: attributes.Name,
             designator: String(comp.meta?.designatorText || comp.name || comp.id || prefix),
             designatorAt: spot('designator'),
@@ -311,11 +322,18 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
             valueAt: visible ? spot('value') : null
         };
         placed.push(item);
+        if (!isSource && !footprint) noFootprint.push(item.designator);
         for (const p of [...pins, item.designatorAt, item.valueAt].filter(Boolean)) bbox.add(p);
         for (const p of symbol.extents) {
             const r = rotateCW(p, rotation);
             bbox.add({ x: at.x + r.x, y: at.y + r.y });
         }
+    }
+
+    if (noFootprint.length) {
+        const list = noFootprint.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+        const shown = list.length > 8 ? `${list.slice(0, 8).join(', ')} and ${list.length - 8} more` : list.join(', ');
+        warnings.push(`No footprint for ${shown}: assign in EasyEDA`);
     }
 
     const placedFlags = flags.map((flag) => {
@@ -391,18 +409,19 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     page.add('META', 'META', { title: projectName, schematic: uuids.schematic, source: '', zIndex: 1 });
     page.add('CANVAS', 'CANVAS', { originX: 0, originY: 0, yAxisDirection: 'up' });
 
-    const component = ({ symbol, device, at, rotation }) => {
+    const component = ({ symbol, device, footprint = null, at, rotation }) => {
         const componentId = id();
         const ref = (item) => JSON.stringify({ uuid: item.doc.uuid, name: item.title, source: '' });
         page.draw('COMPONENT', componentId, {
             partId: PART_ID, x: at.x, y: at.y, rotation, isMirror: false,
             attrs: {
                 DeviceName: ref(device), Devices: '[]', SymbolName: ref(symbol), Symbols: '[]',
-                FootprintName: '', Footprints: '[]'
+                FootprintName: footprint ? ref(footprint) : '', Footprints: '[]'
             }
         });
         page.attr(id(), componentId, 'Device', device.doc.uuid);
         page.attr(id(), componentId, 'Symbol', symbol.doc.uuid);
+        if (footprint) page.attr(id(), componentId, 'Footprint', footprint.doc.uuid);
         return componentId;
     };
 
@@ -416,6 +435,11 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         page.attr(id(), componentId, 'Designator', item.designator, shown(item.designatorAt));
         page.attr(id(), componentId, 'Value', item.value, shown(item.valueAt));
         page.attr(id(), componentId, 'Unique ID', `gge${index + 1}`);
+        // EasyEDA reads these from the placed part; the device's own are not enough
+        if (item.isSource) {
+            page.attr(id(), componentId, 'Add into BOM', 'no');
+            page.attr(id(), componentId, 'Convert to PCB', 'no');
+        }
     });
 
     for (const flag of placedFlags) {
@@ -451,7 +475,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         page.draw('TEXT', id(), { partId: '', ...place(at), rotation: 0, value, ...textStyle(fontSize, 'LEFT_TOP') });
     }
 
-    const library = [frame, ...symbols.values(), ...devices.values()].map(item => item.doc);
+    const library = [frame, ...symbols.values(), ...footprints.values(), ...devices.values()].map(item => item.doc);
     return { page, library, warnings };
 }
 
