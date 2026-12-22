@@ -15,6 +15,7 @@ A modern, browser-based circuit simulator built with vanilla JavaScript and powe
 - **Stray Wire Cleanup**: The broom button selects wires that connect to nothing (floating pieces, and dead-end stubs not ending at a pin, junction or probe) and zooms to them, so Delete removes them; wires too short to see are ringed. Stray wire under 1 px long is removed automatically, with a status-bar note. Export warns first if any exist.
 - **Image and PDF Export**: **Export → PNG image** or **PDF** saves the schematic without grid lines, selection or cursor, cropped to its contents. The PDF page is the size of the drawing and holds a high-resolution image, so its text can't be selected.
 - **KiCad Export**: **Export → KiCad project** saves the schematic as a zipped KiCad 7+ project: a folder with the `.kicad_pro`, the `.kicad_sch` (nets, labels and a ground power flag included) and a `SpicePad.kicad_sym` library of its symbols. Unzip it and open the `.kicad_pro` in KiCad, or import the zip into EasyEDA Pro with File → Import → KiCad.
+- **JLCPCB Parts**: The **Parts** button matches components to real JLCPCB parts. **Export → BOM for JLCPCB** lists them for assembly, and the KiCad export carries the part numbers and footprints. See [Choosing JLCPCB parts](#choosing-jlcpcb-parts).
 
 ### Simulation Capabilities
 - **DC Sweep Analysis**: Sweep voltage/current sources and plot results
@@ -103,6 +104,19 @@ Hover between the circuit canvas and the Results panel to reveal the resize hand
 The **×** in the Results header closes the panel. Run and **Results** buttons then appear in the circuit toolbar; either one, or ⌘↵, brings the panel back. The choice is remembered on reload.
 
 The button beside it opens the results in their own window, which keeps working with the editor: Run, Compare, zoom and ⌘↵ all work there. Close that window, or press its dock button, to put the panel back. If nothing opens, allow pop-ups for the site. Reloading or leaving the editor closes the window. Code: [`ResultsPanel.js`](src/circuit_editor/ResultsPanel.js).
+
+### Choosing JLCPCB Parts
+
+**Parts** in the toolbar lists the circuit's components, identical ones together. **Find matches** suggests a part for each; **Use** accepts one, **Use all suggestions** accepts them all, and **Choose** searches by part number, LCSC number or keywords.
+
+- **Matched automatically**: resistors (1 % or better), ceramic capacitors, and the built-in diode and transistor models, which map to surface-mount equivalents (2N3904 → MMBT3904). LEDs, polarized capacitors, inductors and subcircuits are chosen by hand. Voltage and current sources are left out.
+- **Order of suggestions**: well-stocked or unknown stock first, then Basic, Preferred and Extended, then price.
+- **Values are read as SPICE reads them**: `1M` is 1 mΩ (use `1Meg`), and `4k7` is not understood.
+- **Changing a value or model** after choosing a part cancels the choice; changing it back restores it.
+- **Footprints**: the KiCad export fills in the footprint, and renumbers the symbol's pins to its pads, only where the numbering is known: chip resistors, capacitors and LEDs, common diode packages, and the MMBT3904/3906/2222A/2907A. The window says so for any other part; set those in KiCad.
+- **Placement file**: JLCPCB assembly also needs component positions, which come from the PCB layout in KiCad or EasyEDA.
+
+Searches go to [jlcsearch](https://docs.tscircuit.com/web-apis/jlcsearch-api), an independent index of JLCPCB's catalog, and send only values and search text. Its stock and prices can be out of date, so check them on JLCPCB before ordering. Code: [`src/circuit_editor/parts`](src/circuit_editor/parts).
 
 ## Chat with Claude
 
@@ -291,6 +305,7 @@ spicepad/
 │   │   ├── UndoManager.js
 │   │   ├── ResultsPanel.js   # docked, closed or in its own window
 │   │   ├── SchematicExporter.js  # PNG/PDF of the schematic
+│   │   ├── parts/            # JLCPCB part matching, Parts window and BOM
 │   │   ├── AutomationApi.js  # window.spicepad scripting API
 │   │   └── SchematicApi.js   # its part/wire/connectivity calls
 │   ├── symbol_editor/      # Symbol/component editor

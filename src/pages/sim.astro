@@ -98,11 +98,19 @@ import AppLayout from '../layouts/AppLayout.astro';
                   <span class="material-symbols-outlined">folder_zip</span>
                   KiCad project
                 </button>
+                <button type="button" id="export-bom-btn" title="Bill of materials with the JLCPCB part numbers chosen in the Parts window, for JLCPCB assembly">
+                  <span class="material-symbols-outlined">list_alt</span>
+                  BOM for JLCPCB (CSV)
+                </button>
               </div>
             </div>
             <button class="btn btn-secondary" id="netlist-btn" title="View Netlist">
               <span class="material-symbols-outlined">code</span>
               Netlist
+            </button>
+            <button class="btn btn-secondary" id="parts-btn" type="button" title="Choose JLCPCB parts for this circuit">
+              <span class="material-symbols-outlined">memory</span>
+              Parts
             </button>
             <div class="separator"></div>
             <button class="btn btn-secondary" id="find-stray-wires-btn" title="Find stray wires: select wires that connect to nothing, so Delete removes them">
@@ -412,6 +420,30 @@ import AppLayout from '../layouts/AppLayout.astro';
       <div class="modal-footer">
         <button class="btn btn-secondary" id="copy-netlist-btn" type="button">Copy Netlist</button>
         <button class="btn btn-primary" id="download-netlist-btn" type="button">Download</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JLCPCB parts (src/circuit_editor/parts/PartsPanel.js) -->
+  <div class="modal-overlay" id="parts-modal" aria-hidden="true">
+    <div class="modal parts-modal" role="dialog" aria-modal="true" aria-labelledby="parts-modal-title">
+      <div class="modal-header">
+        <h3 id="parts-modal-title">JLCPCB Parts</h3>
+        <button class="btn btn-secondary modal-close" type="button" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="parts-intro">Searches send part values and search text to jlcsearch.tscircuit.com, an independent index of JLCPCB’s catalog. Check stock and price on JLCPCB before ordering.</p>
+        <div class="parts-options">
+          <label>Resistor and capacitor size<select id="parts-package"></select></label>
+          <label>Capacitors rated at least<select id="parts-voltage"></select></label>
+          <button class="btn btn-secondary" id="parts-find-btn" type="button">Find matches</button>
+          <button class="btn btn-secondary" id="parts-use-all-btn" type="button">Use all suggestions</button>
+        </div>
+        <div id="parts-list"></div>
+      </div>
+      <div class="modal-footer">
+        <p class="parts-message" id="parts-message" role="status"></p>
+        <button class="btn btn-primary" id="parts-bom-btn" type="button">Export BOM</button>
       </div>
     </div>
   </div>

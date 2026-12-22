@@ -15,12 +15,16 @@
  *    net so KiCad's electrical rules check sees it driven, as a KiCad user would add
  *  - net flags become global labels carrying the net name
  *  - wires become wires; junctions are added where three or more connections meet
+ *  - a part chosen in the Parts window adds LCSC and MPN fields and, where the pad
+ *    numbering is certain, a KiCad footprint with the symbol's pins renumbered to match it
  *  - free text becomes text; simulation directives become a SPICE directive text block
  *  - probes are simulation-only and are left out
  *
  * Coordinates are worked out in KiCad internal units (1 IU = 100 nm) so that wire ends
  * land exactly on the pins they touch, which is how KiCad decides connectivity.
  */
+
+import { assignedPart, footprintFor } from './parts/partMatching.js';
 
 const IU_PER_UNIT = 1270;          // 0.127 mm per SpicePad unit, in 100 nm IU
 const IU_PER_MM = 10000;
@@ -139,7 +143,9 @@ function buildKicad(circuit, options = {}) {
             continue;
         }
 
-        const lib = getLibSymbol(comp, kind, w, h, libSymbols, libNames);
+        const part = kind === 'part' ? assignedPart(comp) : null;
+        const land = part ? footprintFor(comp) : null;
+        const lib = getLibSymbol(comp, kind, w, h, libSymbols, libNames, land?.pads);
         for (const ext of lib.extentsIU) {
             bbox.add({ x: at.x + rotateCW(ext, rotation).x, y: at.y + rotateCW(ext, rotation).y });
         }
@@ -189,6 +195,8 @@ function buildKicad(circuit, options = {}) {
             valuePos: valuePosIU,
             fieldAngle,
             pinNumbers: lib.pinNumbers,
+            footprint: land?.footprint || '',
+            part,
             isPower: kind === 'ground'
         });
     }
@@ -361,8 +369,12 @@ function buildKicad(circuit, options = {}) {
         out.push(`    (uuid ${uuid()})`);
         out.push(propertyLine('Reference', s.reference, 0, P(s.referencePos), s.fieldAngle, !s.referenceVisible, '    '));
         out.push(propertyLine('Value', s.value, 1, P(s.valuePos), s.fieldAngle, !s.valueVisible, '    '));
-        out.push(propertyLine('Footprint', '', 2, P(s.at), 0, true, '    '));
+        out.push(propertyLine('Footprint', s.footprint, 2, P(s.at), 0, true, '    '));
         out.push(propertyLine('Datasheet', '', 3, P(s.at), 0, true, '    '));
+        if (s.part) {
+            out.push(propertyLine('LCSC', s.part.lcsc, 4, P(s.at), 0, true, '    '));
+            if (s.part.mpn) out.push(propertyLine('MPN', s.part.mpn, 5, P(s.at), 0, true, '    '));
+        }
         for (const number of s.pinNumbers) {
             out.push(`    (pin ${q(number)} (uuid ${uuid()}))`);
         }
@@ -453,7 +465,8 @@ function powerFlagLibSymbol() {
     return { name: 'PWR_FLAG', prefix: '#FLG', lines, pinNumbers: ['1'], extentsIU: [] };
 }
 
-function getLibSymbol(comp, kind, w, h, libSymbols, libNames) {
+/** pads: footprint pad numbers for the pins, in order; without them pins keep their own ids */
+function getLibSymbol(comp, kind, w, h, libSymbols, libNames, pads = null) {
     const def = comp.meta?.definition || {};
     const pins = Array.isArray(comp.pins) ? comp.pins : [];
     const svg = comp.meta?.svg ?? def.svg ?? null;
@@ -464,7 +477,8 @@ function getLibSymbol(comp, kind, w, h, libSymbols, libNames) {
         w,
         h,
         pins.map(p => [p.id, p.name, p.offset?.x, p.offset?.y, p.labelOffset?.x, p.labelOffset?.y]),
-        svg
+        svg,
+        pads
     ]);
     if (libSymbols.has(signature)) return libSymbols.get(signature);
 
@@ -515,7 +529,7 @@ function getLibSymbol(comp, kind, w, h, libSymbols, libNames) {
     const usedNumbers = new Set();
     const pinLines = [];
     pins.forEach((pin, index) => {
-        let number = String(pin.id ?? index + 1);
+        let number = String(pads?.[index] ?? pin.id ?? index + 1);
         while (usedNumbers.has(number)) number = `${number}_`;
         usedNumbers.add(number);
         pinNumbers.push(number);

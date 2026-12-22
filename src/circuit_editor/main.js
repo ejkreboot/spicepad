@@ -18,6 +18,7 @@
  *   - CircuitPersistence: save/load/autosave
  *   - KeyboardHandler: keyboard shortcut routing
  *   - StrayWireChecker: finding unconnected wires and warning before export
+ *   - PartsPanel: choosing JLCPCB parts and exporting the bill of materials
  */
 
 import '../style.css';
@@ -45,6 +46,7 @@ import { StrayWireChecker } from './StrayWireChecker.js';
 import { ClipboardManager } from './ClipboardManager.js';
 import { ResultsPanel } from './ResultsPanel.js';
 import { SchematicExporter, saveSchematicAs } from './SchematicExporter.js';
+import { PartsPanel } from './parts/PartsPanel.js';
 import { installAutomationApi } from './AutomationApi.js';
 import { installChatPane } from './chat/ChatPane.js';
 
@@ -272,6 +274,16 @@ class CircuitEditorApp {
             this.simulationController.runSimulation();
         });
 
+        // JLCPCB parts and bill of materials
+        this.partsPanel = new PartsPanel({
+            getComponents: () => this.componentManager.components,
+            beginEdit: () => this._beginEdit(),
+            endEdit: (description) => this._endEdit(description),
+            setStatus: (message) => this._setStatus(message),
+            isLocked: () => Boolean(this.assistantBusy)
+        });
+        this.partsPanel.setup();
+
         // Schematic as image / PDF
         this.schematicExporter = new SchematicExporter(this);
         this._setupExportMenu();
@@ -287,7 +299,8 @@ class CircuitEditorApp {
             || this.subcircuitManager.isModalOpen
             || this.simulationController.isModalOpen
             || this._netlistModalOpen
-            || this.strayWireChecker.isModalOpen;
+            || this.strayWireChecker.isModalOpen
+            || Boolean(this.partsPanel?.isModalOpen);
     }
 
     _setStatus(message) {
