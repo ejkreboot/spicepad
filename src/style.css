@@ -3281,6 +3281,33 @@ main {
     color: #92400e;
 }
 
+.parts-footprint {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.parts-pads {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 2px;
+}
+
+.parts-pads label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+}
+
+.parts-pads select {
+    padding: 3px 6px;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
 .parts-problem,
 .parts-choice .parts-problem {
     color: #b91c1c;

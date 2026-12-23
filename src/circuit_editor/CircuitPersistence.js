@@ -11,9 +11,11 @@ import { createZip } from '../common/zip.js';
 import { compactSubcircuits, expandSubcircuits } from './SubcircuitTable.js';
 
 export class CircuitPersistence {
-    constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge, confirmBeforeExport, setStatus }) {
+    constructor({ componentManager, wireGraph, probeManager, textManager, viewport, getSimDirectives, setSimDirectives, onUpdateSimBadge, confirmBeforeExport, lookUpFootprints, setStatus }) {
         // Optional async check before an export (e.g. stray wires); resolves false to stop
         this.confirmBeforeExport = confirmBeforeExport;
+        // Fetches missing footprints before an EasyEDA export; resolves to the part numbers that failed
+        this.lookUpFootprints = lookUpFootprints;
         this.setStatus = setStatus;
         this.componentManager = componentManager;
         this.wireGraph = wireGraph;
@@ -213,18 +215,27 @@ export class CircuitPersistence {
      * .eprj3 once the zip is unpacked.
      */
     async exportEasyEda(componentCounter, designatorCounters) {
-        const data = this.serialize(componentCounter, designatorCounters);
-        const saved = await this._saveProjectZip('EasyEDA Pro', (title) => exportEasyEdaProject(data, { title }));
-        if (saved) this.setStatus?.([`Exported ${saved.name}`, ...saved.project.warnings].join('. '));
+        let missed = [];
+        const saved = await this._saveProjectZip('EasyEDA Pro',
+            (title) => exportEasyEdaProject(this.serialize(componentCounter, designatorCounters), { title }),
+            async () => {
+                this.setStatus?.('Looking up footprints…');
+                missed = await this.lookUpFootprints?.() ?? [];
+            });
+        if (!saved) return;
+        const notes = missed.length ? [`Could not look up the footprint of ${missed.join(', ')}: export again to retry`] : [];
+        this.setStatus?.([`Exported ${saved.name}`, ...notes, ...saved.project.warnings].join('. '));
     }
 
     /**
      * Ask where to save, then write a project as a zip holding one folder named after it.
      * @param {string} kind - Shown to the user
      * @param {(title: string) => { projectName: string, files: Array<{ name: string, content: string }> }} exportProject
+     * @param {() => Promise<void>} [prepare] - Slow work to do once the user has chosen a file
+     *   (before that it could use up the click the file picker needs)
      * @returns {Promise<null | { name: string, project: Object }>} null if cancelled
      */
-    async _saveProjectZip(kind, exportProject) {
+    async _saveProjectZip(kind, exportProject, prepare = async () => {}) {
         let project;
         const build = (fileName) => {
             project = exportProject(fileName.replace(/\.zip$/i, '') || 'circuit');
@@ -238,6 +249,7 @@ export class CircuitPersistence {
                     suggestedName,
                     types: [{ description: `${kind} project (zip)`, accept: { 'application/zip': ['.zip'] } }]
                 });
+                await prepare();
                 const writable = await handle.createWritable();
                 await writable.write(build(handle.name));
                 await writable.close();
@@ -251,6 +263,7 @@ export class CircuitPersistence {
         let name = window.prompt(`Export ${kind} project as:`, suggestedName);
         if (!name) return null;
         if (!/\.zip$/i.test(name)) name += '.zip';
+        await prepare();
         const blob = new Blob([build(name)], { type: 'application/zip' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');

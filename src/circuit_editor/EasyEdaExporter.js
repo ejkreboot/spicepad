@@ -22,8 +22,9 @@ import {
     PAPER_SIZES, classify, labelPosition, localDate, netFlagName, normalizeRotation, num,
     pinWorldPosition, resolveValue, rotateCW, sanitizeProjectName, spiceDirectiveText, svgToShapes
 } from './KicadExporter.js';
-import { assignedPart, footprintFor, partSpec } from './parts/partMatching.js';
-import { landFor, writeFootprint } from './parts/easyEdaFootprints.js';
+import { assignedPart, partSpec } from './parts/partMatching.js';
+import { writeDrawing, writeFootprint } from './parts/easyEdaFootprints.js';
+import { easyEdaFootprint } from './parts/partFootprints.js';
 
 const SCALE = 0.5;                 // EasyEDA units (0.01 inch) per SpicePad unit
 const GRID = 5;                    // 50 mil
@@ -271,13 +272,16 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     const noFootprint = [];
     for (const { comp, w, h, rotation, at, pins } of parts) {
         const def = comp.meta?.definition || {};
-        const known = footprintFor(comp);
+        const known = easyEdaFootprint(comp);
         const pads = known?.pads || null;
-        const land = landFor(known?.footprint);
-        const footprint = land && cached(footprints, land.title, () => {
+        const footprint = known && cached(footprints, known.drawing ?? known.land, () => {
             const doc = newDoc('FOOTPRINT', id());
-            writeFootprint(doc, land, id);
-            return { doc, title: land.title };
+            const base = (known.drawing ?? known.land).title;
+            let title = base;
+            for (let i = 2; [...footprints.values()].some(f => f.title === title); i += 1) title = `${base}_${i}`;
+            if (known.drawing) writeDrawing(doc, known.drawing, title, id);
+            else writeFootprint(doc, { ...known.land, title }, id);
+            return { doc, title };
         });
         const name = String(def.name || comp.name || comp.meta?.definitionId || 'Part');
         const prefix = String(def.designator?.prefix || 'U');

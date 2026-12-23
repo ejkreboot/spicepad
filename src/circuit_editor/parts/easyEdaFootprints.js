@@ -3,13 +3,14 @@
  * EasyEDA FOOTPRINT documents. An EasyEDA project has to contain its footprints: a name
  * alone, which is all KiCad needs, leaves the part unplaceable.
  *
+ * These stand in where EasyEDA's own drawing of a part (partFootprints.js) is missing.
  * Drawn here from package dimensions, not copied from EasyEDA's library. Pad numbers are
  * those of partMatching (diodes: cathode 1). Parts face the way they do in EasyEDA's own
  * library (cathode left; SOT-23 pad 1 bottom right), as JLCPCB's placement angles assume.
  */
 
 const MIL_PER_MM = 1 / 0.0254;
-const LAYER = { top: 1, silk: 3, shape: 48 };
+const LAYER = { top: 1, silk: 3, multi: 12, shape: 48 };
 const SILK_WIDTH = 0.15;
 const SILK_GAP = 0.2;   // between silkscreen and pad edges
 
@@ -76,53 +77,89 @@ function silkscreen({ pads, body, polarized }) {
 }
 
 /**
- * Fill in a FOOTPRINT document.
+ * Fill in a FOOTPRINT document with one of the lands above.
  * @param {{ add: (type: string, id: string, data: Object) => void }} doc
  * @param {Object} land - From landFor()
  * @param {() => string} id - Source of unique ids
  */
 export function writeFootprint(doc, land, id) {
     const mil = (mm) => Math.round(mm * MIL_PER_MM * 1000) / 1000 || 0;
-    let zIndex = 0;
-    const draw = (type, layerId, data) => {
-        zIndex += 1;
-        doc.add(type, id(), { partitionId: '', groupId: 0, layerId, locked: false, zIndex, ...data });
-    };
-    const path = (points) => {
-        const [first, ...rest] = points.map(point => point.map(mil));
-        return [...first, 'L', ...rest.flat()];
-    };
-
-    doc.add('META', 'META', { title: land.title, description: '', tags: [], source: '' });
-    doc.add('CANVAS', 'CANVAS', {
-        originX: 0, originY: 0, unit: 'mm', gridXSize: 10, gridYSize: 10, snapXSize: 1, snapYSize: 1,
-        altSnapXSize: 0.1, altSnapYSize: 0.1, gridType: 'NONE', multiGridType: 'NONE', multiGridRatio: 10,
-        highlightValue: 0.5, layerBrightness: 'NORMAL'
-    });
-
+    const out = new FootprintWriter(doc, id, land.title);
     for (const { num, x, y, w, h } of land.pads) {
-        draw('PAD', LAYER.top, {
-            netName: '', num, centerX: mil(x), centerY: mil(y), padAngle: 0, hole: null,
-            defaultPad: { padType: 'RECT', width: mil(w), height: mil(h), radius: 0 },
-            specialPad: [], padOffsetX: 0, padOffsetY: 0, relativeAngle: 0, plated: false, padType: 'NORMAL',
+        out.pad({ num, layer: LAYER.top, shape: 'RECT', x: mil(x), y: mil(y), w: mil(w), h: mil(h), angle: 0 });
+    }
+    const line = (layerId, width, points) => out.line(layerId, mil(width), points.map(point => point.map(mil)));
+    for (const points of silkscreen(land)) line(LAYER.silk, SILK_WIDTH, points);
+
+    const [x, y] = land.body.map(size => size / 2);
+    line(LAYER.shape, 0.05, [[-x, -y], [-x, y], [x, y], [x, -y], [-x, -y]]);
+    out.finish();
+}
+
+/**
+ * As writeFootprint, for a drawing of EasyEDA's (see easyEdaDrawing.js), already in mil.
+ * Its library belongs to EasyEDA, for use in EasyEDA: only this export may write these.
+ */
+export function writeDrawing(doc, drawing, title, id) {
+    const out = new FootprintWriter(doc, id, title, 'Footprint by EasyEDA / LCSC (easyeda.com)');
+    drawing.pads.forEach(pad => out.pad(pad));
+    for (const { x, y, r } of drawing.holes) out.fill(LAYER.multi, ['CIRCLE', x, y, r]);
+    for (const { width, points, fill } of drawing.silk) {
+        if (fill) out.fill(LAYER.silk, out.path(points));
+        else out.line(LAYER.silk, width, points);
+    }
+    out.finish();
+}
+
+/** Writes footprint records; sizes in mil, y up, angles counterclockwise */
+class FootprintWriter {
+    constructor(doc, id, title, description = '') {
+        Object.assign(this, { doc, id, title, zIndex: 0 });
+        doc.add('META', 'META', { title, description, tags: [], source: '' });
+        doc.add('CANVAS', 'CANVAS', {
+            originX: 0, originY: 0, unit: 'mm', gridXSize: 10, gridYSize: 10, snapXSize: 1, snapYSize: 1,
+            altSnapXSize: 0.1, altSnapYSize: 0.1, gridType: 'NONE', multiGridType: 'NONE', multiGridRatio: 10,
+            highlightValue: 0.5, layerBrightness: 'NORMAL'
+        });
+    }
+
+    draw(type, layerId, data) {
+        this.zIndex += 1;
+        this.doc.add(type, this.id(), { partitionId: '', groupId: 0, layerId, locked: false, zIndex: this.zIndex, ...data });
+    }
+
+    path([first, ...rest]) {
+        return [...first, 'L', ...rest.flat()];
+    }
+
+    pad({ num, layer, shape, x, y, w, h, angle, plated = true, hole = null }) {
+        this.draw('PAD', layer, {
+            netName: '', num, centerX: x, centerY: y, padAngle: angle,
+            hole: hole && { holeType: hole.shape, width: hole.w, height: hole.h },
+            defaultPad: { padType: shape, width: w, height: h, ...(shape === 'RECT' ? { radius: 0 } : {}) },
+            specialPad: [], padOffsetX: 0, padOffsetY: 0, relativeAngle: hole?.angle ?? 0,
+            plated: Boolean(hole && plated), padType: 'NORMAL',
             topSolderExpansion: null, bottomSolderExpansion: null, topPasteExpansion: null, bottomPasteExpansion: null,
             connectMode: null, spokeSpace: null, spokeWidth: null, spokeAngle: null,
             unusedInnerLayers: [], padLen: 0, attrsMap: {}, propagationDelay: 0
         });
     }
-    const line = (layerId, width, points) => draw('POLY', layerId, {
-        netName: '', width: mil(width), path: path(points), polyType: 'NORMAL'
-    });
-    for (const points of silkscreen(land)) line(LAYER.silk, SILK_WIDTH, points);
 
-    const [x, y] = land.body.map(size => size / 2);
-    line(LAYER.shape, 0.05, [[-x, -y], [-x, y], [x, y], [x, -y], [-x, -y]]);
+    line(layerId, width, points) {
+        this.draw('POLY', layerId, { netName: '', width, path: this.path(points), polyType: 'NORMAL' });
+    }
 
-    const attr = (key, value) => draw('ATTR', LAYER.silk, {
-        parentId: '', x: null, y: null, key, value, keyVisible: false, valueVisible: false,
-        fontFamily: 'default', fontSize: 45, strokeWidth: 6, bold: false, italic: false,
-        origin: 'LEFT_BOTTOM', angle: 0, reverse: false, expansion: 0, mirror: false
-    });
-    attr('Footprint', land.title);
-    attr('Designator', 'U?');
+    fill(layerId, path) {
+        this.draw('FILL', layerId, { netName: '', width: 0, fillStyle: 'SOLID', path: [path] });
+    }
+
+    finish() {
+        const attr = (key, value) => this.draw('ATTR', LAYER.silk, {
+            parentId: '', x: null, y: null, key, value, keyVisible: false, valueVisible: false,
+            fontFamily: 'default', fontSize: 45, strokeWidth: 6, bold: false, italic: false,
+            origin: 'LEFT_BOTTOM', angle: 0, reverse: false, expansion: 0, mirror: false
+        });
+        attr('Footprint', this.title);
+        attr('Designator', 'U?');
+    }
 }

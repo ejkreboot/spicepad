@@ -4,9 +4,11 @@
  *
  * Nothing is sent anywhere until the user presses Find matches or Search. Suggestions
  * are only shown; a part is assigned when the user presses Use (or Use all suggestions).
+ * That also looks up its footprint for the EasyEDA export.
  */
 
 import { buildBomCsv, CHIP_PACKAGES, footprintForPart, formatEngineering, groupParts } from './partMatching.js';
+import { easyEdaFootprint, FootprintLookup, isDrawing, pinLabels, unusedPins } from './partFootprints.js';
 import { canSuggest, defaultQuery, DEFAULT_PREFS, searchParts, suggestParts } from './partsSource.js';
 import { downloadBlob } from '../SchematicExporter.js';
 
@@ -49,6 +51,7 @@ export class PartsPanel {
         this.prefs = loadPrefs();
         this.suggestions = new Map(); // spec key -> { state: 'loading' | 'done' | 'error', list, error }
         this.chooser = null;          // { id, query, state, list, error } for the row being chosen by hand
+        this.footprints = new FootprintLookup(getComponents, () => this.render());
         this._run = 0;                // changes when suggestions are dropped, so late answers are ignored
     }
 
@@ -170,6 +173,19 @@ export class PartsPanel {
         }
         this.endEdit(description);
         this.chooser = null;
+        this.render();
+        if (pairs.some(({ part }) => part)) void this.footprints.ensure();
+    }
+
+    /** Save which pads the pins of a part go to, as chosen by hand */
+    _choosePads(group, pads) {
+        if (this.isLocked()) {
+            this.setStatus('Wait for Claude to finish editing the circuit');
+            return;
+        }
+        this.beginEdit();
+        for (const comp of group.components) comp.meta.part.pads = { ...pads };
+        this.endEdit('Choose pads');
         this.render();
     }
 
@@ -324,7 +340,6 @@ export class PartsPanel {
         const facts = [];
         if ('stock' in part) facts.push(part.stock === null ? 'stock unknown' : `${part.stock.toLocaleString('en-US')} in stock`);
         if (part.price) facts.push(`$${part.price}`);
-        const placeable = footprintForPart(group.components[0], part);
         return el('div', { className: `parts-choice${suggested ? ' parts-suggested' : ''}` },
             el('div', { className: 'parts-title' },
                 link, el('span', { textContent: part.mpn }), el('span', { textContent: part.package }),
@@ -332,7 +347,63 @@ export class PartsPanel {
                 facts.length ? el('span', { className: 'parts-facts', textContent: facts.join(' · ') }) : null),
             part.description ? el('small', { textContent: part.description }) : null,
             part.note ? el('small', { className: 'parts-note', textContent: part.note }) : null,
-            placeable ? null : el('small', { className: 'parts-note', textContent: 'Footprint and pin numbers not known: set them in KiCad or EasyEDA' }));
+            group.part === part ? this._renderFootprint(group, part) : null);
+    }
+
+    /** Whether the chosen part has a footprint for EasyEDA, and which pads its pins go to */
+    _renderFootprint(group, part) {
+        const comp = group.components[0];
+        const found = easyEdaFootprint(comp);
+        const failure = this.footprints.failed.get(part.lcsc);
+        const note = (textContent, className = 'parts-note') => el('small', { className, textContent });
+        if (this.footprints.running.has(part.lcsc)) return note('Looking up the footprint…', '');
+
+        if (!isDrawing(part.drawing)) {
+            const line = found ? note(`Footprint: ${found.land.title}, drawn by SpicePad`, '')
+                : note(failure ? `No footprint: ${failure.message}. Assign one in EasyEDA.` : 'Footprint not looked up yet');
+            if (!failure?.final) {
+                line.append(' ', el('button', {
+                    type: 'button', className: 'btn btn-small btn-secondary', textContent: failure ? 'Try again' : 'Look up',
+                    onclick: () => void this.footprints.ensure()
+                }));
+            }
+            return line;
+        }
+
+        const { title, pins, pads } = part.drawing;
+        const box = el('div', { className: 'parts-footprint' }, note(`Footprint: ${title}`, ''));
+        if (found?.drawing) {
+            const unused = unusedPins(part, found.pads);
+            if (unused.length) box.append(note(`Nothing connects to ${unused.join(', ')}`));
+            if (!part.pads) return box;
+        } else {
+            box.append(note(found ? `Pins not certain, so SpicePad's own ${found.land.title} is used unless you choose:`
+                : 'Which pad does each pin go to? Check the datasheet.'));
+        }
+
+        // Pads chosen by hand stay open to change
+        const names = new Map(pins.map(p => [p.num, p.name]));
+        const nums = [...new Set(pads.map(p => p.num))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+        const chosen = { ...part.pads };
+        const row = el('div', { className: 'parts-pads' });
+        const labels = pinLabels(comp);
+        comp.pins.forEach((pin, i) => {
+            const select = el('select', { ariaLabel: `Pad for ${labels[i]}` }, el('option', { value: '', textContent: '–' }),
+                ...nums.map(num => el('option', {
+                    value: num, textContent: names.get(num) && names.get(num) !== num ? `${num} ${names.get(num)}` : num
+                })));
+            select.value = chosen[pin.id] ?? '';
+            select.addEventListener('change', () => {
+                // A pad takes one pin
+                for (const key of Object.keys(chosen)) if (chosen[key] === select.value) delete chosen[key];
+                if (select.value) chosen[pin.id] = select.value;
+                else delete chosen[pin.id];
+                this._choosePads(group, chosen);
+            });
+            row.append(el('label', {}, labels[i], select));
+        });
+        box.append(row);
+        return box;
     }
 
     _renderChooser(group, suggestion) {

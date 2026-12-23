@@ -190,6 +190,7 @@ class CircuitEditorApp {
             },
             onUpdateSimBadge: () => this.simulationController.updateSimulationBadge(),
             confirmBeforeExport: () => this.strayWireChecker.confirmBefore('Export'),
+            lookUpFootprints: () => this.partsPanel.footprints.ensure(),
             setStatus: (message) => this._setStatus(message)
         });
 
