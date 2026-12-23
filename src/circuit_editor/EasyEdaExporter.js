@@ -11,7 +11,8 @@
  *  - parts become a symbol, a device (value, BOM data) and a placed component
  *  - a part chosen in the Parts window makes its device an LCSC one (Supplier Part and
  *    so on). Where its pad numbering is certain it also gets a footprint, and the pins
- *    are renumbered to the pads; other parts have none, and a warning lists them
+ *    are renumbered to the pads. Other parts have none and stay off the PCB, as a single
+ *    one would stop EasyEDA from making a board at all; a warning lists them
  *  - simulation sources stay out of the BOM and the PCB
  *  - net flags and grounds become EasyEDA net flags, one symbol per net name
  *  - connected wire segments become one wire, carrying its net's name if it has one
@@ -24,7 +25,7 @@ import {
 } from './KicadExporter.js';
 import { assignedPart, partSpec } from './parts/partMatching.js';
 import { writeDrawing, writeFootprint } from './parts/easyEdaFootprints.js';
-import { easyEdaFootprint } from './parts/partFootprints.js';
+import { easyEdaFootprint, supplierValue } from './parts/partFootprints.js';
 
 const SCALE = 0.5;                 // EasyEDA units (0.01 inch) per SpicePad unit
 const GRID = 5;                    // 50 mil
@@ -276,11 +277,11 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         const pads = known?.pads || null;
         const footprint = known && cached(footprints, known.drawing ?? known.land, () => {
             const doc = newDoc('FOOTPRINT', id());
-            const base = (known.drawing ?? known.land).title;
-            let title = base;
-            for (let i = 2; [...footprints.values()].some(f => f.title === title); i += 1) title = `${base}_${i}`;
-            if (known.drawing) writeDrawing(doc, known.drawing, title, id);
-            else writeFootprint(doc, { ...known.land, title }, id);
+            // Drawings may share a title (EasyEDA has several R0603): they go by uuid, and
+            // EasyEDA flags the part if its footprint's name is not the one in its library
+            const { title } = known.drawing ?? known.land;
+            if (known.drawing) writeDrawing(doc, known.drawing, id);
+            else writeFootprint(doc, known.land, id);
             return { doc, title };
         });
         const name = String(def.name || comp.name || comp.meta?.definitionId || 'Part');
@@ -293,19 +294,23 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         const part = assignedPart(comp);
         const isSource = partSpec(comp)?.kind === 'source';
         const { text, visible } = resolveValue(comp);
-        const value = text === '~' ? '' : text;
+        // EasyEDA flags a part in Device Standardization unless its manufacturer, value, name
+        // and so on are as in its own library, where resistors and capacitors go by their value
+        const matched = supplierValue(comp);
+        const value = matched ?? (text === '~' ? '' : text);
         const attributes = {
             Symbol: symbol.doc.uuid,
             Footprint: footprint?.doc.uuid || '',
-            Name: part?.mpn || symbol.title,
+            Name: matched ? '={Value}' : part?.mpn || symbol.title,
             Description: String(part?.description || def.description || ''),
             Designator: `${prefix}?`,
             Value: value,
             'Add into BOM': isSource ? 'no' : 'yes',
-            'Convert to PCB': isSource ? 'no' : 'yes',
+            'Convert to PCB': footprint && !isSource ? 'yes' : 'no',
             ...(part ? {
                 Supplier: 'LCSC',
                 'Supplier Part': String(part.lcsc),
+                ...(part.drawing?.manufacturer ? { Manufacturer: String(part.drawing.manufacturer) } : {}),
                 'Manufacturer Part': String(part.mpn || ''),
                 'Supplier Footprint': String(part.package || ''),
                 'JLCPCB Part Class': part.library === 'basic' ? 'Basic Part' : 'Extended Part'
@@ -318,7 +323,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
             return p ? scaled(p) : null;
         };
         const item = {
-            symbol, device, footprint, isSource, at, rotation: (360 - rotation) % 360,
+            symbol, device, footprint, isSource, onBoard: Boolean(footprint && !isSource), at, rotation: (360 - rotation) % 360,
             name: attributes.Name,
             designator: String(comp.meta?.designatorText || comp.name || comp.id || prefix),
             designatorAt: spot('designator'),
@@ -337,7 +342,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     if (noFootprint.length) {
         const list = noFootprint.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
         const shown = list.length > 8 ? `${list.slice(0, 8).join(', ')} and ${list.length - 8} more` : list.join(', ');
-        warnings.push(`No footprint for ${shown}: assign in EasyEDA`);
+        warnings.push(`Left off the PCB, having no footprint: ${shown}`);
     }
 
     const placedFlags = flags.map((flag) => {
@@ -440,10 +445,8 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         page.attr(id(), componentId, 'Value', item.value, shown(item.valueAt));
         page.attr(id(), componentId, 'Unique ID', `gge${index + 1}`);
         // EasyEDA reads these from the placed part; the device's own are not enough
-        if (item.isSource) {
-            page.attr(id(), componentId, 'Add into BOM', 'no');
-            page.attr(id(), componentId, 'Convert to PCB', 'no');
-        }
+        if (item.isSource) page.attr(id(), componentId, 'Add into BOM', 'no');
+        if (!item.onBoard) page.attr(id(), componentId, 'Convert to PCB', 'no');
     });
 
     for (const flag of placedFlags) {

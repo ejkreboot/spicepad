@@ -7,7 +7,7 @@
  *   pads    - pads the user chose, by pin id, where the names did not settle it
  */
 
-import { assignedPart, footprintForPart, partSpec } from './partMatching.js';
+import { assignedPart, footprintForPart, parseSpiceNumber, partSpec } from './partMatching.js';
 import { landFor } from './easyEdaFootprints.js';
 
 const TIMEOUT_MS = 15000;
@@ -119,6 +119,18 @@ export function easyEdaFootprint(comp) {
     return land ? { land, pads: known.pads } : null;
 }
 
+/**
+ * The part's value as EasyEDA writes it ("10kΩ" for "10k"), which its Device Standardization
+ * check wants, or null if the part's value is not the schematic's: that should stay visible.
+ */
+export function supplierValue(comp) {
+    const text = String(assignedPart(comp)?.drawing?.value ?? '');
+    const wanted = partSpec(comp)?.value;
+    // To SPICE M is milli, to EasyEDA mega
+    const value = parseSpiceNumber(text.replace(/M(?=[ΩΩ])/, 'meg'));
+    return wanted && value && Math.abs(value / wanted - 1) < 1e-6 ? text : null;
+}
+
 /** Whether something is a drawing the exporter can write; saved circuits can hold anything */
 export function isDrawing(d) {
     const numbers = (...values) => values.every(Number.isFinite);
@@ -132,6 +144,10 @@ export function isDrawing(d) {
         && d.silk.every(s => s && numbers(s.width) && Array.isArray(s.points) && s.points.length > 1
             && s.points.every(p => Array.isArray(p) && p.length === 2 && numbers(...p)));
 }
+
+/** Drawings saved before these were read work, but are worth fetching again */
+const isComplete = (drawing) => isDrawing(drawing)
+    && [drawing.manufacturer, drawing.value].every(v => typeof v === 'string');
 
 // ==================== Lookup ====================
 
@@ -153,16 +169,20 @@ export class FootprintLookup {
             .filter(part => part && (!code || part.lcsc === code));
     }
 
-    /** Fetch what is missing. Never rejects: failures are kept in `failed`. */
+    /**
+     * Fetch what is missing. Never rejects: failures are kept in `failed`.
+     * @returns {Promise<string[]>} part numbers still without a drawing that may work another time
+     */
     async ensure() {
-        const codes = [...new Set(this._parts().filter(p => !isDrawing(p.drawing)).map(p => p.lcsc))]
+        const codes = [...new Set(this._parts().filter(p => !isComplete(p.drawing)).map(p => p.lcsc))]
             .filter(code => /^C\d+$/.test(code) && !this.failed.get(code)?.final);
         const queue = [...codes];
         const worker = async () => {
             for (let code = queue.shift(); code; code = queue.shift()) await this._lookUp(code);
         };
         await Promise.all(Array.from({ length: AT_ONCE }, worker));
-        return codes.filter(code => this.failed.has(code) && !this.failed.get(code).final);
+        return codes.filter(code => this.failed.has(code) && !this.failed.get(code).final
+            && this._parts(code).some(part => !isDrawing(part.drawing)));
     }
 
     _lookUp(code) {
@@ -180,7 +200,11 @@ export class FootprintLookup {
 
     async _fetch(code) {
         try {
-            const response = await fetch(`/api/footprint/${code}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+            // The browser may still hold an answer from before these were read
+            const outdated = this._parts(code).some(part => isDrawing(part.drawing));
+            const response = await fetch(`/api/footprint/${code}`, {
+                signal: AbortSignal.timeout(TIMEOUT_MS), cache: outdated ? 'reload' : 'default'
+            });
             const answer = await response.json().catch(() => null);
             if (!response.ok || !isDrawing(answer)) {
                 // 404 and 422 will be the same next time

@@ -100,8 +100,8 @@ export function writeFootprint(doc, land, id) {
  * As writeFootprint, for a drawing of EasyEDA's (see easyEdaDrawing.js), already in mil.
  * Its library belongs to EasyEDA, for use in EasyEDA: only this export may write these.
  */
-export function writeDrawing(doc, drawing, title, id) {
-    const out = new FootprintWriter(doc, id, title, 'Footprint by EasyEDA / LCSC (easyeda.com)');
+export function writeDrawing(doc, drawing, id) {
+    const out = new FootprintWriter(doc, id, drawing.title, 'Footprint by EasyEDA / LCSC (easyeda.com)');
     drawing.pads.forEach(pad => out.pad(pad));
     for (const { x, y, r } of drawing.holes) out.fill(LAYER.multi, ['CIRCLE', x, y, r]);
     for (const { width, points, fill } of drawing.silk) {

@@ -360,7 +360,7 @@ export class PartsPanel {
 
         if (!isDrawing(part.drawing)) {
             const line = found ? note(`Footprint: ${found.land.title}, drawn by SpicePad`, '')
-                : note(failure ? `No footprint: ${failure.message}. Assign one in EasyEDA.` : 'Footprint not looked up yet');
+                : note(failure ? `No footprint: ${failure.message}. It will be left off the PCB.` : 'Footprint not looked up yet');
             if (!failure?.final) {
                 line.append(' ', el('button', {
                     type: 'button', className: 'btn btn-small btn-secondary', textContent: failure ? 'Try again' : 'Look up',

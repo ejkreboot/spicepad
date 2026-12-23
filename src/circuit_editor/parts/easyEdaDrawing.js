@@ -7,7 +7,7 @@
  * holes fails the whole drawing. Silkscreen that is not understood is only left out.
  *
  * Result, in mil with y up and 0,0 at the middle of the pads:
- *   { title, pins: [{ num, name }],
+ *   { title, manufacturer, value, pins: [{ num, name }],
  *     pads: [{ num, layer, shape, x, y, w, h, angle, plated, hole? }],
  *     holes: [{ x, y, r }], silk: [{ width, points: [[x, y]], fill? }] }
  */
@@ -31,7 +31,23 @@ export function parseDrawings(drawings) {
     const list = Array.isArray(drawings) ? drawings.filter(d => typeof d?.svg === 'string') : [];
     const footprint = list.find(d => d.docType === FOOTPRINT);
     if (!footprint) return null;
-    return { ...readFootprint(footprint.svg), pins: readPins(list) };
+    return {
+        ...readFootprint(footprint.svg),
+        manufacturer: readProperty(list, 'Manufacturer'),
+        value: readProperty(list, 'Value'),
+        pins: readPins(list)
+    };
+}
+
+/** From the symbol's properties, a list of names and values split by backticks; '' if not given */
+function readProperty(list, name) {
+    for (const { svg } of list.filter(d => d.docType === SYMBOL || d.docType === SYMBOL_UNIT)) {
+        const fields = decode(svg.match(/ c_para="([^"]*)"/)?.[1] ?? '').split('`');
+        for (let i = 0; i + 1 < fields.length; i += 2) {
+            if (fields[i] === name) return fields[i + 1].trim().slice(0, 120);
+        }
+    }
+    return '';
 }
 
 function readPins(list) {
