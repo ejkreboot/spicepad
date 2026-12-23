@@ -8,6 +8,7 @@
  */
 
 import { buildBomCsv, CHIP_PACKAGES, footprintForPart, formatEngineering, groupParts } from './partMatching.js';
+import { moveToUnit, planChips, spareUnits } from './chips.js';
 import { easyEdaFootprint, FootprintLookup, isDrawing, pinLabels, unusedPins } from './partFootprints.js';
 import { canSuggest, defaultQuery, DEFAULT_PREFS, searchParts, suggestParts } from './partsSource.js';
 import { downloadBlob } from '../SchematicExporter.js';
@@ -40,13 +41,14 @@ export class PartsPanel {
     /**
      * @param {Object} options
      * @param {() => Object[]} options.getComponents
+     * @param {() => Object} options.getWires - As WireGraph.toJSON() gives them
      * @param {() => void} options.beginEdit - Bracket a change as one undo step
      * @param {(description: string) => void} options.endEdit
      * @param {(message: string) => void} options.setStatus
      * @param {() => boolean} options.isLocked - True while Claude is editing the circuit
      */
-    constructor({ getComponents, beginEdit, endEdit, setStatus, isLocked }) {
-        Object.assign(this, { getComponents, beginEdit, endEdit, setStatus, isLocked });
+    constructor({ getComponents, getWires, beginEdit, endEdit, setStatus, isLocked }) {
+        Object.assign(this, { getComponents, getWires, beginEdit, endEdit, setStatus, isLocked });
         this.isModalOpen = false;
         this.prefs = loadPrefs();
         this.suggestions = new Map(); // spec key -> { state: 'loading' | 'done' | 'error', list, error }
@@ -177,6 +179,22 @@ export class PartsPanel {
         if (pairs.some(({ part }) => part)) void this.footprints.ensure();
     }
 
+    _planChips() {
+        return planChips({ components: this.getComponents(), wires: this.getWires() });
+    }
+
+    /** Put a symbol in a unit of a chip, trading places with the one there */
+    _moveToUnit(comp, chip, unit) {
+        if (this.isLocked()) {
+            this.setStatus('Wait for Claude to finish editing the circuit');
+            return;
+        }
+        this.beginEdit();
+        for (const [member, slot] of moveToUnit(this.plan, comp, chip, unit)) member.meta.part.slot = slot;
+        this.endEdit('Pair symbols in a chip');
+        this.render();
+    }
+
     /** Save which pads the pins of a part go to, as chosen by hand */
     _choosePads(group, pads) {
         if (this.isLocked()) {
@@ -226,7 +244,7 @@ export class PartsPanel {
             this._report('Nothing to list: the schematic has no parts to buy');
             return;
         }
-        const blob = new Blob([buildBomCsv(components)], { type: 'text/csv' });
+        const blob = new Blob([buildBomCsv(components, this._planChips().seats)], { type: 'text/csv' });
         let name = 'circuit-bom.csv';
         if (window.showSaveFilePicker) {
             try {
@@ -259,6 +277,7 @@ export class PartsPanel {
     render() {
         if (!this.isModalOpen) return;
         const { groups, sources } = groupParts(this.getComponents());
+        this.plan = this._planChips();
         const assigned = groups.filter(g => g.part).length;
         const notes = [];
         if (groups.length) notes.push(`${assigned} of ${groups.length} parts chosen.`);
@@ -372,6 +391,10 @@ export class PartsPanel {
 
         const { title, pins, pads } = part.drawing;
         const box = el('div', { className: 'parts-footprint' }, note(`Footprint: ${title}`, ''));
+        if (found?.units) {
+            box.append(...this._renderChips(group));
+            return box;
+        }
         if (found?.drawing) {
             const unused = unusedPins(part, found.pads);
             if (unused.length) box.append(note(`Nothing connects to ${unused.join(', ')}`));
@@ -404,6 +427,39 @@ export class PartsPanel {
         });
         box.append(row);
         return box;
+    }
+
+    /** Which symbols share each chip, as lists to swap them with */
+    _renderChips(group) {
+        const members = new Set(group.components);
+        const chips = this.plan.chips.filter(chip => chip.units.some(comp => members.has(comp)));
+        const name = (comp) => String(comp.meta.designatorText || comp.name);
+        const note = (textContent, className = 'parts-note') => el('small', { className, textContent });
+        const size = chips[0].units.length;
+        const lines = [note(`${chips.length} chip${chips.length === 1 ? '' : 's'}, each holding ${size} of these:`, '')];
+        for (const chip of chips) {
+            // Only symbols on the same supplies can go in this chip
+            const options = this.plan.chips.filter(c => c.family === chip.family && c.supplies === chip.supplies)
+                .flatMap(c => c.units).filter(Boolean);
+            lines.push(el('div', { className: 'parts-pads' }, el('strong', { textContent: chip.name }),
+                ...chip.units.map((comp, unit) => {
+                    const select = el('select', { ariaLabel: `Symbol for section ${unit + 1} of ${chip.name}` },
+                        comp ? null : el('option', { value: '', textContent: 'unused' }),
+                        ...options.map(c => el('option', { value: c.id, textContent: name(c) })));
+                    select.value = comp?.id ?? '';
+                    select.addEventListener('change', () => {
+                        this._moveToUnit(options.find(c => c.id === select.value), chip, unit);
+                    });
+                    return select;
+                })));
+        }
+        if (new Set(chips.map(c => c.supplies)).size > 1) {
+            lines.push(note('Symbols on different supply nets cannot share a chip.', ''));
+        }
+        for (const { chip, pads } of spareUnits({ chips })) {
+            lines.push(note(`${chip} has an unused section (pads ${pads.join(', ')}). Connect its inputs so they do not float.`));
+        }
+        return lines;
     }
 
     _renderChooser(group, suggestion) {

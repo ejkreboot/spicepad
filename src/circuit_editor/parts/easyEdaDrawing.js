@@ -52,14 +52,17 @@ function readProperty(list, name) {
 
 function readPins(list) {
     const pins = new Map();
-    for (const { svg } of list.filter(d => d.docType === SYMBOL || d.docType === SYMBOL_UNIT)) {
+    // A part can come both whole and in sections, spelled differently: "1OUT" and "OUT1"
+    const letters = (name) => [...name.toUpperCase()].sort().join('');
+    const symbols = [SYMBOL, SYMBOL_UNIT].flatMap(type => list.filter(d => d.docType === type));
+    for (const { svg } of symbols) {
         for (const { body } of groups(svg, 'part_pin')) {
             // Always two labels, the name and then the number, even when they are hidden
             const texts = [...body.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map(m => decode(m[1]).trim());
             const [name, num] = texts;
             if (texts.length !== 2 || !num) throw new DrawingError('Symbol pin not understood');
-            if (pins.has(num) && pins.get(num) !== name) throw new DrawingError(`Pin ${num} has two names`);
-            pins.set(num, name);
+            if (!pins.has(num)) pins.set(num, name);
+            else if (letters(pins.get(num)) !== letters(name)) throw new DrawingError(`Pin ${num} has two names`);
         }
     }
     return [...pins].map(([num, name]) => ({ num, name }));

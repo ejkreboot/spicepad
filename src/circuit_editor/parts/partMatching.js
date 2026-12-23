@@ -229,18 +229,22 @@ export function groupParts(components = []) {
 /**
  * Bill of materials in JLCPCB's upload format. Parts with no JLCPCB part chosen are
  * listed with an empty part number, so nothing is dropped silently.
+ * @param {Object[]} components
+ * @param {Map<string, { chip: { name: string } }>} [seats] - From planChips(): symbols sharing
+ *   a chip are listed as that chip
  */
-export function buildBomCsv(components) {
+export function buildBomCsv(components, seats = new Map()) {
     const cell = (text) => (/[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
     const rows = [['Comment', 'Designator', 'Footprint', 'JLCPCB Part #']];
     // One line per part number, even when it stands in for two values (1N4148 and 1N914)
     const lines = new Map();
-    for (const { id, spec, part, designators } of groupParts(components).groups) {
+    for (const { id, spec, part, components: members, designators } of groupParts(components).groups) {
         const key = part?.lcsc ?? id;
         if (!lines.has(key)) lines.set(key, { labels: new Set(), designators: [], part });
         const line = lines.get(key);
         line.labels.add(spec.label);
-        line.designators.push(...designators);
+        const chips = new Set(members.map(c => seats.get(c.id)?.chip.name).filter(Boolean));
+        line.designators.push(...(chips.size ? chips : designators));
     }
     for (const { labels, designators, part } of lines.values()) {
         rows.push([[...labels].join(' / '), designators.sort(naturally).join(','), part?.package || '', part?.lcsc || '']);

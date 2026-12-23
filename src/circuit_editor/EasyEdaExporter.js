@@ -13,6 +13,7 @@
  *    so on). Where its pad numbering is certain it also gets a footprint, and the pins
  *    are renumbered to the pads. Other parts have none and stay off the PCB, as a single
  *    one would stop EasyEDA from making a board at all; a warning lists them
+ *  - symbols sharing a chip (parts/chips.js) become sections of one multi-part component
  *  - simulation sources stay out of the BOM and the PCB
  *  - net flags and grounds become EasyEDA net flags, one symbol per net name
  *  - connected wire segments become one wire, carrying its net's name if it has one
@@ -25,6 +26,7 @@ import {
 } from './KicadExporter.js';
 import { assignedPart, partSpec } from './parts/partMatching.js';
 import { writeDrawing, writeFootprint } from './parts/easyEdaFootprints.js';
+import { planChips, spareUnits } from './parts/chips.js';
 import { easyEdaFootprint, supplierValue } from './parts/partFootprints.js';
 
 const SCALE = 0.5;                 // EasyEDA units (0.01 inch) per SpicePad unit
@@ -271,10 +273,12 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     const bbox = new Bounds();
     const placed = [];
     const noFootprint = [];
+    const chipPlan = planChips(circuit);
     for (const { comp, w, h, rotation, at, pins } of parts) {
         const def = comp.meta?.definition || {};
         const known = easyEdaFootprint(comp);
-        const pads = known?.pads || null;
+        const seat = known?.units ? chipPlan.seats.get(comp.id) : null;
+        const units = known?.units ?? [known?.pads || null];
         const footprint = known && cached(footprints, known.drawing ?? known.land, () => {
             const doc = newDoc('FOOTPRINT', id());
             // Drawings may share a title (EasyEDA has several R0603): they go by uuid, and
@@ -288,8 +292,8 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         const prefix = String(def.designator?.prefix || 'U');
         const svg = comp.meta?.svg ?? def.svg ?? null;
         const pinData = (comp.pins || []).map(p => [p.id, p.name, p.offset?.x, p.offset?.y, p.labelOffset?.x, p.labelOffset?.y]);
-        const symbol = cached(symbols, ['part', name, w, h, pinData, svg, pads], () =>
-            partSymbol(comp, { w, h, svg, pads, prefix, title: uniqueTitle(name) }, { id, newDoc }));
+        const symbol = cached(symbols, ['part', name, w, h, pinData, svg, units], () =>
+            partSymbol(comp, { w, h, svg, units, prefix: seat ? 'U' : prefix, title: uniqueTitle(name) }, { id, newDoc }));
 
         const part = assignedPart(comp);
         const isSource = partSpec(comp)?.kind === 'source';
@@ -303,7 +307,7 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
             Footprint: footprint?.doc.uuid || '',
             Name: matched ? '={Value}' : part?.mpn || symbol.title,
             Description: String(part?.description || def.description || ''),
-            Designator: `${prefix}?`,
+            Designator: `${seat ? 'U' : prefix}?`,
             Value: value,
             'Add into BOM': isSource ? 'no' : 'yes',
             'Convert to PCB': footprint && !isSource ? 'yes' : 'no',
@@ -325,7 +329,8 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         const item = {
             symbol, device, footprint, isSource, onBoard: Boolean(footprint && !isSource), at, rotation: (360 - rotation) % 360,
             name: attributes.Name,
-            designator: String(comp.meta?.designatorText || comp.name || comp.id || prefix),
+            seat, partId: partIdOf(seat?.unit ?? 0),
+            designator: seat?.chip.name ?? String(comp.meta?.designatorText || comp.name || comp.id || prefix),
             designatorAt: spot('designator'),
             value,
             valueAt: visible ? spot('value') : null
@@ -339,6 +344,9 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
         }
     }
 
+    for (const { chip, pads } of spareUnits(chipPlan)) {
+        warnings.push(`${chip} has an unused section (pads ${pads.join(', ')}): connect its inputs so they do not float`);
+    }
     if (noFootprint.length) {
         const list = noFootprint.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
         const shown = list.length > 8 ? `${list.slice(0, 8).join(', ')} and ${list.length - 8} more` : list.join(', ');
@@ -418,11 +426,11 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     page.add('META', 'META', { title: projectName, schematic: uuids.schematic, source: '', zIndex: 1 });
     page.add('CANVAS', 'CANVAS', { originX: 0, originY: 0, yAxisDirection: 'up' });
 
-    const component = ({ symbol, device, footprint = null, at, rotation }) => {
+    const component = ({ symbol, device, footprint = null, partId = PART_ID, at, rotation }) => {
         const componentId = id();
         const ref = (item) => JSON.stringify({ uuid: item.doc.uuid, name: item.title, source: '' });
         page.draw('COMPONENT', componentId, {
-            partId: PART_ID, x: at.x, y: at.y, rotation, isMirror: false,
+            partId, x: at.x, y: at.y, rotation, isMirror: false,
             attrs: {
                 DeviceName: ref(device), Devices: '[]', SymbolName: ref(symbol), Symbols: '[]',
                 FootprintName: footprint ? ref(footprint) : '', Footprints: '[]'
@@ -437,13 +445,18 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
     const frameId = component({ symbol: frame, device: frameDevice, at: { x: 0, y: 0 }, rotation: 0 });
     page.attr(id(), frameId, 'Name', frame.title);
 
+    const chipIds = new Map();
     placed.forEach((item, index) => {
         const componentId = component({ ...item, at: place(item.at) });
         const shown = (p) => ({ at: p && place(p) });
         page.attr(id(), componentId, 'Name', item.name);
         page.attr(id(), componentId, 'Designator', item.designator, shown(item.designatorAt));
         page.attr(id(), componentId, 'Value', item.value, shown(item.valueAt));
-        page.attr(id(), componentId, 'Unique ID', `gge${index + 1}`);
+        // The sections of a chip share its designator and unique id
+        const chip = item.seat?.chip ?? item;
+        if (!chipIds.has(chip)) chipIds.set(chip, `gge${index + 1}`);
+        page.attr(id(), componentId, 'Unique ID', chipIds.get(chip));
+        if (item.seat) page.attr(id(), componentId, 'Multi-Part Group', '');
         // EasyEDA reads these from the placed part; the device's own are not enough
         if (item.isSource) page.attr(id(), componentId, 'Add into BOM', 'no');
         if (!item.onBoard) page.attr(id(), componentId, 'Convert to PCB', 'no');
@@ -489,19 +502,22 @@ function buildSheet(circuit, { projectName, date, id, uuids, newDoc }) {
 // ==================== Symbols ====================
 // Drawn around the component's center, y up, before rotation
 
-function startSymbol(title, docType, { id, newDoc }) {
+function startSymbol(title, docType, { id, newDoc }, parts = 1) {
     const doc = newDoc('SYMBOL', id());
     doc.add('META', 'META', { title, description: '', tags: [], docType, source: '' });
     doc.add('CANVAS', 'CANVAS', { originX: 0, originY: 0, yAxisDirection: 'up' });
-    doc.add('PART', PART_ID, { title });
+    for (let i = 0; i < parts; i += 1) doc.add('PART', partIdOf(i), { title: parts > 1 ? `${title}.${i + 1}` : title });
     return doc;
 }
 
-function drawShapes(doc, shapes, id) {
+/** A symbol has one part, or one per section of a chip */
+const partIdOf = (unit) => String(unit + 1);
+
+function drawShapes(doc, shapes, id, partId = PART_ID) {
     const p = (point) => ({ x: round(point.x * SCALE), y: round(-point.y * SCALE) });
     for (const shape of shapes) {
         const style = { ...SHAPE_STYLE, fillStyle: shape.filled ? 'SOLID' : 'NONE' };
-        const draw = (type, data) => doc.draw(type, id(), { partId: PART_ID, ...data, ...style });
+        const draw = (type, data) => doc.draw(type, id(), { partId, ...data, ...style });
         if (shape.type === 'polyline') {
             const first = shape.points[0];
             const last = shape.points[shape.points.length - 1];
@@ -522,10 +538,10 @@ function drawShapes(doc, shapes, id) {
 }
 
 /** rotation: from the connection point toward the body, counterclockwise */
-function drawPin(doc, id, { at, rotation, name, number, type = 'Passive', display = true }) {
+function drawPin(doc, id, { at, rotation, name, number, type = 'Passive', display = true, partId = PART_ID }) {
     const pinId = id();
-    doc.draw('PIN', pinId, { partId: PART_ID, display, x: at.x, y: at.y, length: 0, rotation, color: null, pinShape: 'NONE' });
-    const options = { partId: PART_ID };
+    doc.draw('PIN', pinId, { partId, display, x: at.x, y: at.y, length: 0, rotation, color: null, pinShape: 'NONE' });
+    const options = { partId };
     doc.attr(id(), pinId, 'Pin Name', name, options);
     doc.attr(id(), pinId, 'Pin Number', number, options);
     doc.attr(id(), pinId, 'Pin Type', type, options);
@@ -537,12 +553,18 @@ function artwork(svg, w, h) {
     return shapes.length ? shapes : [{ type: 'rect', start: { x: -w / 2, y: -h / 2 }, end: { x: w / 2, y: h / 2 }, filled: false }];
 }
 
-function partSymbol(comp, { w, h, svg, pads, prefix, title }, context) {
-    const { id } = context;
+/** units: the pad of each pin (or null), once per section of the chip */
+function partSymbol(comp, { w, h, svg, units, prefix, title }, context) {
+    const doc = startSymbol(title, SYMBOL_PART, context, units.length);
+    units.forEach((pads, unit) => partSection(doc, comp, { w, h, svg, pads, prefix, title, partId: partIdOf(unit) }, context));
+    const half = { x: w * SCALE / 2, y: h * SCALE / 2 };
+    return { doc, title, extents: [{ x: -half.x, y: -half.y }, half] };
+}
+
+function partSection(doc, comp, { w, h, svg, pads, prefix, title, partId }, { id }) {
     const def = comp.meta?.definition || {};
-    const doc = startSymbol(title, SYMBOL_PART, context);
     const pins = Array.isArray(comp.pins) ? comp.pins : [];
-    drawShapes(doc, artwork(svg, w, h), id);
+    drawShapes(doc, artwork(svg, w, h), id, partId);
 
     // Subcircuit pin names are drawn next to their pins
     if (def.componentType === 'subcircuit') {
@@ -551,7 +573,7 @@ function partSymbol(comp, { w, h, svg, pads, prefix, title }, context) {
             const side = Math.sign(num(pin.labelOffset.x) - num(pin.offset?.x));
             const align = side < 0 ? 'RIGHT_MIDDLE' : side > 0 ? 'LEFT_MIDDLE' : 'CENTER_MIDDLE';
             doc.draw('TEXT', id(), {
-                partId: PART_ID,
+                partId,
                 x: round((num(pin.labelOffset.x) - w / 2) * SCALE),
                 y: round(-(num(pin.labelOffset.y) - h / 2) * SCALE),
                 rotation: 0, value: String(pin.name), ...textStyle(PIN_FONT, align)
@@ -568,12 +590,10 @@ function partSymbol(comp, { w, h, svg, pads, prefix, title }, context) {
         const y = num(pin.offset?.y) - h / 2;
         const sideways = Math.abs(x) * h >= Math.abs(y) * w;
         const rotation = sideways ? (x <= 0 ? 0 : 180) : (y <= 0 ? 270 : 90);
-        drawPin(doc, id, { at: { x: round(x * SCALE), y: round(-y * SCALE) }, rotation, name: pin.name || number, number });
+        drawPin(doc, id, { at: { x: round(x * SCALE), y: round(-y * SCALE) }, rotation, name: pin.name || number, number, partId });
     });
-    doc.attr(id(), PART_ID, 'Name', title, { partId: PART_ID });
-    doc.attr(id(), PART_ID, 'Designator', `${prefix}?`, { partId: PART_ID });
-    const half = { x: w * SCALE / 2, y: h * SCALE / 2 };
-    return { doc, title, extents: [{ x: -half.x, y: -half.y }, half] };
+    doc.attr(id(), partId, 'Name', title, { partId });
+    doc.attr(id(), partId, 'Designator', `${prefix}?`, { partId });
 }
 
 function groundSymbol(comp, { net, w, h, svg, title }, context) {

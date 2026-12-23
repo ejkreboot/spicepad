@@ -5,6 +5,7 @@
  * On an assigned part (comp.meta.part):
  *   drawing - what easyEdaDrawing.js read, saved with the circuit once fetched
  *   pads    - pads the user chose, by pin id, where the names did not settle it
+ *   slot    - see chips.js, for packages holding several of the symbol
  */
 
 import { assignedPart, footprintForPart, parseSpiceNumber, partSpec } from './partMatching.js';
@@ -15,10 +16,12 @@ const AT_ONCE = 3;
 
 // ==================== Pins to pads ====================
 
+const plainName = (name) => String(name ?? '').toUpperCase().replace(/[\u2212\u2013]/g, '-').replace(/[\s_/]/g, '');
+
 const canonical = (table) => {
     const names = new Map(Object.entries(table).flatMap(([role, list]) => list.map(name => [name, role])));
     return (name) => {
-        const plain = String(name ?? '').toUpperCase().replace(/[\u2212\u2013]/g, '-').replace(/[\s_]/g, '');
+        const plain = plainName(name);
         return names.get(plain) ?? plain;
     };
 };
@@ -62,6 +65,16 @@ function pinRoles(comp, part) {
     }
 }
 
+/**
+ * The drawing's named pins. A single-supply amplifier calls its negative supply GND, which
+ * is where a symbol's V- goes if nothing else is.
+ */
+function namedPins({ drawing }, roles) {
+    const groundIsNegative = roles.includes('V-') && !roles.includes('GND') && roles.includes('IN-')
+        && !drawing.pins.some(p => OTHER(p.name) === 'V-') && drawing.pins.filter(p => OTHER(p.name) === 'GND').length === 1;
+    return groundIsNegative ? drawing.pins.map(p => (OTHER(p.name) === 'GND' ? { ...p, name: 'V-' } : p)) : drawing.pins;
+}
+
 /** What to call each symbol pin when asking the user */
 export function pinLabels(comp) {
     const { labels } = pinRoles(comp, comp.meta?.part ?? {});
@@ -87,12 +100,54 @@ export function matchPads(comp, part) {
     if (free) return pins.length === 2 && nums.length === 2 ? valid(nums.sort()) : null;
     if (!roles || roles.length !== pins.length || (exact && nums.length !== pins.length)) return null;
 
+    const named = namedPins(part, roles);
     return valid(roles.map(role => {
         // A bare number is an order, not a name: symbols and packages count differently
         if (!role || /^\d+$/.test(role)) return undefined;
-        const found = drawing.pins.filter(p => read(p.name) === role);
+        const found = named.filter(p => read(p.name) === role);
         return found.length === 1 && roles.filter(r => r === role).length === 1 ? found[0].num : undefined;
     }));
+}
+
+/**
+ * For a package holding several of what the symbol shows (a dual op-amp), the pads of
+ * each: its own ones, told apart by a letter or digit in the names ("OUTA", "1IN-"), and
+ * the shared ones. Null if the package is not like that, or not clearly so.
+ * @returns {null | string[][]} per unit, in the order of comp.pins
+ */
+export function unitPads(comp, part) {
+    if (partSpec(comp)?.kind !== 'other') return null;
+    const { roles } = pinRoles(comp, part);
+    if (new Set(roles).size !== roles.length || roles.some(role => !role || /^\d+$/.test(role))) return null;
+
+    const units = new Map();    // unit number -> role -> pad
+    const shared = new Map();   // role -> pad
+    for (const { num, name } of namedPins(part, roles)) {
+        const whole = OTHER(name);
+        if (roles.includes(whole)) {
+            if (shared.has(whole)) return null;
+            shared.set(whole, num);
+            continue;
+        }
+        const plain = plainName(name);
+        const readings = [...plain].flatMap((char, i) => {
+            const unit = 'ABCD'.indexOf(char) + 1 || '1234'.indexOf(char) + 1;
+            const role = unit ? OTHER(plain.slice(0, i) + plain.slice(i + 1)) : '';
+            return roles.includes(role) ? [{ unit, role }] : [];
+        });
+        if (!readings.length) continue;
+        const [{ unit, role }] = readings;
+        if (readings.length > 1 || units.get(unit)?.has(role)) return null;
+        if (!units.has(unit)) units.set(unit, new Map());
+        units.get(unit).set(role, num);
+    }
+    if (units.size < 2) return null;
+    const all = [...units].sort(([a], [b]) => a - b).map(([, own]) => roles.map(role => own.get(role) ?? shared.get(role)));
+    const nums = new Set(part.drawing.pads.map(p => p.num));
+    const sound = all.every(pads => new Set(pads).size === roles.length && pads.every(pad => nums.has(pad)));
+    // Every unit needs the same pins of its own, or a name was misread
+    const own = [...units.values()].map(u => [...u.keys()].sort().join());
+    return sound && new Set(own).size === 1 && !roles.some(role => shared.has(role) && units.values().next().value.has(role)) ? all : null;
 }
 
 /** Named pins of the package that no symbol pin goes to, as "7 OUTB" */
@@ -105,12 +160,15 @@ export function unusedPins(part, pads) {
 /**
  * The footprint the EasyEDA export gives a component: EasyEDA's drawing if there is one
  * and the pins are settled, else SpicePad's own for the packages it knows.
- * @returns {null | { drawing?: Object, land?: Object, pads: string[] }}
+ * @returns {null | { drawing?: Object, land?: Object, pads?: string[], units?: string[][] }}
+ *   units instead of pads if the package holds several of the symbol: see chips.js
  */
 export function easyEdaFootprint(comp) {
     const part = assignedPart(comp);
     if (!part) return null;
     if (isDrawing(part.drawing)) {
+        const units = unitPads(comp, part);
+        if (units) return { drawing: part.drawing, units };
         const pads = matchPads(comp, part);
         if (pads) return { drawing: part.drawing, pads };
     }

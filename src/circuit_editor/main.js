@@ -279,6 +279,7 @@ class CircuitEditorApp {
         // JLCPCB parts and bill of materials
         this.partsPanel = new PartsPanel({
             getComponents: () => this.componentManager.components,
+            getWires: () => this.wireGraph.toJSON(),
             beginEdit: () => this._beginEdit(),
             endEdit: (description) => this._endEdit(description),
             setStatus: (message) => this._setStatus(message),
